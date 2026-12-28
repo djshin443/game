@@ -470,7 +470,7 @@
         if (bake.length) { fadeA = 1; bakeSome(12); return; }
         for (const [t, s] of CUES) if (t === magic.t) Snd.play(s); if (++magic.t >= Transform.LEN) go(endMagic);
     }
-    function endMagic() { P = magic.keep; magic = null; mode = 'play'; G.shark = true; G.slips = 0; P.act = 'cheer'; P.at = 0; pop('상어 크림이 변신!', 0, -120, { lx: 36, c: Txt.ICE, life: 90 }); }
+    function endMagic() { P = magic.keep; magic = null; mode = 'play'; G.shark = true; G.slips = 0; P.act = 'cheer'; P.at = 0; pop('귀요미 크림이 변신!', 0, -120, { lx: 36, c: Txt.ICE, life: 90 }); }
     // 변신 중에 틀린 횟수를 세고, 세 번째에는 별가루가 흩어지며 평소 모습으로 돌아온다
     function slip() { if (++G.slips >= SLIPS) return revert(); pop(`변신 기회 ${SLIPS - G.slips}번 남았어요`, 0, -84, { lx: 36, c: Txt.ICE, life: 90 }); }
     function revert() { G.shark = false; G.slips = 0; Snd.play('revert'); for (const c of ['#8CCDF0', '#F58CA6', '#FFD65A']) P.bits.sparks(P.x, P.y - 40, 10, c, 2.6); P.bits.dust(P.x, P.y, 10, 0.2); pop('변신이 풀렸어요', 0, -84, { lx: 36, c: Txt.ICE, life: 90 }); }
@@ -497,7 +497,7 @@
         btn('rec', '기록', 54, 'violet', () => { menu = 'records'; Snd.play('tap'); }); btn('help', '도움말', 60, 'blue', () => { menu = 'help'; Snd.play('tap'); });
         let x = Math.round(W / 2 - (L.reduce((a, q) => a + q[2] + 10, -10)) / 2); for (const [id, label, w, style, fn, o] of L) { UI.button(g, id, label, x, y, w, 32, style, live && fn, o); x += w + 10; }
     }
-    const HELP = [['jump', '화면 아무 곳이나 누르면 점프! 키위를 타면 공중에서 한 번 더 뛸 수 있어요.'], ['quiz', '도둑과 부딪히면 수학 문제! 점프로 피해도 장난꾸러기 도둑이 스테이지마다 세 번은 꼭 따라와요.'], ['heart', '틀리면 하트가 줄고, 스테이지를 깨면 하나 돌아와요. 놓친 문제는 다시 나와요.'], ['magic', '10문제를 잇달아 맞히면 상어 크림이로 변신! 점수가 두 배예요. 세 번 틀리면 원래 모습으로 돌아와요.'], ['ride', '친구를 만난 뒤에는 왼쪽 위 얼굴을 눌러 골라 타요. 화이트하우스는 하트가 덜 줄어요.'], ['key', '키보드: 스페이스 점프, 1~3 골라 타기, 숫자로 답 쓰기, 엔터 공격, ESC 쉬기']];
+    const HELP = [['jump', '화면 아무 곳이나 누르면 점프! 키위를 타면 공중에서 한 번 더 뛸 수 있어요.'], ['quiz', '도둑과 부딪히면 수학 문제! 점프로 피해도 장난꾸러기 도둑이 스테이지마다 세 번은 꼭 따라와요.'], ['heart', '틀리면 하트가 줄고, 스테이지를 깨면 하나 돌아와요. 놓친 문제는 다시 나와요.'], ['magic', '10문제를 잇달아 맞히면 귀요미 크림이로 변신! 점수가 두 배예요. 세 번 틀리면 원래 모습으로 돌아와요.'], ['ride', '친구를 만난 뒤에는 왼쪽 위 얼굴을 눌러 골라 타요. 화이트하우스는 하트가 덜 줄어요.'], ['key', '키보드: 스페이스 점프, 1~3 골라 타기, 숫자로 답 쓰기, 엔터 공격, ESC 쉬기']];
     function drawHelp(g) {
         UI.dim(g, W, H, 0.6); const w = Math.min(W - 16, 500), h = Math.min(H - 8, 270), x = Math.round((W - w) / 2), y = Math.round((H - h) / 2); UI.panel(g, x, y, w, h, 'navy'); Txt.draw(g, '도움말', W / 2, y + 8, { font: 'L', align: 'center', color: Txt.GOLD, line: UI.INK });
         const step = Math.floor((h - 66) / HELP.length); HELP.forEach(([k, s], i) => {

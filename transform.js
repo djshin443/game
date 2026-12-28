@@ -160,7 +160,7 @@ const Transform = (() => {
             for (let k = 0; k < 44; k++) { const q = (u / (150 + hash(k, 2) * 90) + hash(k, 6)) % 1, x = hash(k, 11) * W + Math.sin(u * 0.04 + k) * 14; if (Math.abs(x - cx) > 44) GFX.spr(g, petal(Math.floor(u / 7 + k) % 8), x, q * (H + 24) - 12); }   // 얼굴 앞은 비운다
             if (!jump) {
                 const v = t - T.pose, e = outBack(v / 16), o2 = { font: 'L', scale: 2, align: 'center', color: ['#FFFFFF', '#FFE3EC', '#FF9DBB'], line: '#7A2A5A', shadow: '#4A1A44' };
-                Txt.draw(g, '상어 크림이', Math.round(lerp(-190, Math.max(4, W * 0.5 - 236), e)), Math.round(H * 0.2), { ...o2, align: 'left' }); Txt.draw(g, '변신 완료!', Math.round(lerp(W + 190, Math.min(W - 6, W * 0.5 + 232), e)), Math.round(H * 0.2), { ...o2, align: 'right', color: ['#FFFFFF', '#E0F6FF', '#7CC8F0'], line: '#2A4A7A', shadow: '#1A2A54' });
+                Txt.draw(g, '귀요미 크림이', Math.round(lerp(-190, Math.max(4, W * 0.5 - 236), e)), Math.round(H * 0.2), { ...o2, align: 'left' }); Txt.draw(g, '변신 완료!', Math.round(lerp(W + 190, Math.min(W - 6, W * 0.5 + 232), e)), Math.round(H * 0.2), { ...o2, align: 'right', color: ['#FFFFFF', '#E0F6FF', '#7CC8F0'], line: '#2A4A7A', shadow: '#1A2A54' });
                 const f = clamp(v / 22, 0, 1); twinkle(g, cx + 46, y - 78, Math.sin(f * Math.PI) * 13 - 1);
             }
             white(g, W, H, 1 - u / 26);

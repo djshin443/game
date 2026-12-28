@@ -168,7 +168,7 @@ const Scenes = (() => {
     // ============================================================
     // 2. 키위를 다시 만나다 (3스테이지 앞)
     // ============================================================
-    const heroId = (S, ride = '') => (S.shark ? 'shark' : 'cream') + (ride ? '+' + ride : ''), me = S => S.shark ? '상어 크림이' : '크림이';
+    const heroId = (S, ride = '') => (S.shark ? 'shark' : 'cream') + (ride ? '+' + ride : ''), me = S => S.shark ? '귀요미 크림이' : '크림이';
     function* meetKiwi(S) {
         yield* scene(S, 'forest', 300); const ME = me(S), c = S.add(heroId(S), -S.edge, {}); yield* S.fade(0); yield* S.walk(c, -56, 1.7);
         yield* S.say(ME, '키위야~! 어디 있니? 간식 냄새 나면 대답해!', { eye: 'sad', mouth: 'open' }, c, 'talk');
