@@ -124,7 +124,7 @@ const Shark = (() => {
             const w = mouth === 'big' ? 3.4 : 2.4, h = mouth === 'big' ? 3.6 : 2.6, cut = (x, y) => y > 5;
             s.ball(MOUTH, fs, 5, w, h, { ao: 0, lift: -2, cut }); s.ball(TONGUE, fs, 5 + h * 0.7, w * 0.6, h * 0.34, { ao: 0, cut });
         } else {
-            const m = MOUTHS[mouth]; s.map(m, fs - Math.floor(m[0].length / 2), 5, { s: [MOUTH, 2], r: [MOUTH, 3], p: [TONGUE, 4], w: [WHITE, 6] });
+            const m = MOUTHS[mouth] || MOUTHS.smile; s.map(m, fs - Math.floor(m[0].length / 2), 5, { s: [MOUTH, 2], r: [MOUTH, 3], p: [TONGUE, 4], w: [WHITE, 6] });
         }
         if (eye === 'sad' || eye === 'wow') for (const m of [-1, 1]) { s.ball(TEAR, fs + m * 10, 5.4, 1.5, 2, { ao: 0, lift: 0.6 }); s.dot(WHITE, 6, fs + m * 10 - 1, 5); }
         // 옆머리와 일자 앞머리
@@ -181,7 +181,7 @@ const Shark = (() => {
         const hipX = p.hipX || 0, hipY = -HIP + by, chX = hipX + lean, chY = -CHIN + 1 + by;
         const hx = Math.round(chX + (p.head ? p.head[0] : 0)), hy = Math.round(chY - 10 + (p.head ? p.head[1] : 0));
         const at = pts => pts.map(q => [q[0] + hx, q[1] + hy, q[2]]);
-        const HL = 41 - up * 2;                                                // 머리카락 끝(머리 기준)
+        const HL = (p.seat ? 33 : 41) - up * 2;                                                // 머리카락 끝(머리 기준)
         // 뒷머리
         s.blob(HAIR, at([[-14, 4], [-16.6 + sw * 0.4, 16], [-17 + sw, 28], [-17 + sw * 1.4, HL, 1], [-8 + sw * 1.3, HL + 1.4], [0 + sw, HL - 1], [8 + sw * 1.3, HL + 1.4], [16.6 + sw * 1.4, HL, 1], [16.8 + sw, 28], [16.4 + sw * 0.4, 16], [14, 4]]), { inflate: 6, lift: -0.9 });
         for (const k of [-13, -9, -4, 4, 9, 13]) s.tone(-0.9, hx + k, hy + 14, hx + k + sw * 1.2, hy + HL - 1, { onRamp: HAIR });
@@ -229,7 +229,7 @@ const Shark = (() => {
             if (fine) { lace(-2.2, -0.4, 1.8, 1.2); lace(1.8, -0.4, -2.2, 1.2); for (const w of [-1, 1]) { lace(0, -2.2, w * 2.4, -3.8); lace(w * 2.4, -3.8, w * 3, -2.2); lace(w * 3, -2.2, 0, -2.2); lace(0, -2.2, w * 1.6, -0.2); } }
             else { lace(-2, -3, -1, -2); lace(2, -3, 1, -2); lace(-1, 0, 1, 0); }
         };
-        leg(3.9, p.fb || [4.6, 0], false, -0.5); leg(-3.9, p.ff || [-4.6, 0], true, 0);
+        if (!p.seat) { leg(3.9, p.fb || [4.6, 0], false, -0.5); leg(-3.9, p.ff || [-4.6, 0], true, 0); }
 
         // ---- 분홍 줄무늬 티, 흰 깃, 까만 멜빵바지 ----
         const m0 = (chX + hipX) / 2, tx = T * 0.8;
@@ -243,6 +243,7 @@ const Shark = (() => {
         s.blob(DENIM, [[chX - 8 + tx, bt, 1], [chX + 8 + tx, bt, 1], [m0 + 9.4 + tx * 0.5, hipY - 3.6, 1], [m0 - 9.4 + tx * 0.5, hipY - 3.6, 1]], { sharp: 1, inflate: 3, bulge: 0.6, ao: 0.8, lift: 0.2 });
         for (const m of [-1, 1]) { s.ball(WHITE, chX + m * 7 + tx, bt + 0.8, 1.3, 1.3, { ao: 0.6 }); }
         s.tone(-1.4, hipX - 9, hipY - 3.4, hipX + 9, hipY - 3.4, { onRamp: DENIM }); s.tone(1.1, hipX - 9, hipY - 2.4, hipX + 9, hipY - 2.4, { onRamp: DENIM });
+        if (p.seat) leg(-1, p.ff, true, 0);
         // 가슴의 "귀요미"
         const X = m0 + tx, Y = bt + 3.2;
         if (fine) {
@@ -294,8 +295,43 @@ const Shark = (() => {
         hurt: { n: 3, f: (t, i) => ({ by: [0, 0.8, 0.4][i], lean: [-2, -3, -2][i], head: [-1, 0], ff: [-6, 0], fb: [[6, -5, -0.5], [6.6, -3, -0.4], [5, -1, -0.2]][i], hf: [-11, [-4, 0, 4][i]], hb: [11, [-6, -2, 3][i], -1], armBOver: true, eye: ['wow', 'squeeze', 'sad'][i], mouth: ['o', 'wave', 'wave'][i], hat: ['wow', 'blink', 'blink'][i], sway: [2.4, 1.4, 0.4][i], hairUp: [2, 1, 0][i] }) },
         joy: { n: 6, f: t => { const j = Math.abs(Math.sin(t * Math.PI)), w = Math.sin(t * TAU); return { turn: 0, by: -j * 1.4, ff: [-4.6 - j, -j * 6, j * 0.3], fb: [4.6 + j, -j * 6, -j * 0.3], hf: [-14 + w, -7 - j * 3], hb: [14 + w, -7 - j * 3, -1], armBOver: true, armFOver: true, eye: 'happy', mouth: 'big', hat: 'happy', hairUp: j * 2.4, sway: w * 0.6 }; } },
         surprise: { n: 2, f: (t, i) => ({ by: -i, hf: [-10, -4], hb: [10, -4, -1], armBOver: true, armFOver: true, eye: 'wow', mouth: 'o', hat: 'wow', hairUp: 3 }) },
+        // ---- 이야기 장면용 ----
+        talk: { n: 4, f: (t, i) => ({ hb: [13, -4 - (i & 1) * 2, -1], armBOver: true, mouth: i & 1 ? 'open' : 'tongue', head: [0, i & 1] }) },
+        mad: { n: 4, f: (t, i) => ({ by: i & 1 ? 0.8 : 0, ff: [-6, 0], fb: [6, 0], lean: 1.2, hf: [-12, 4], hb: [13, -5 - (i & 1), -1], armBOver: true, eye: 'angry', mouth: 'big', hat: 'angry', hairUp: 1.4 + (i & 1) }) },
+        sad: { n: 4, f: (t, i) => ({ by: 1.2, head: [1, 1 + (i > 1 ? 1 : 0)], hf: [-7, 12], hb: [8, 12, -1], eye: 'sad', mouth: 'wave', hat: 'blink' }) },
         smile: { n: 2, f: (t, i) => ({ turn: 0, eye: 'open', mouth: i ? 'open' : 'smile' }) }
     };
+
+    ACT.cheer = ACT.joy; ACT.stand = ACT.idle; ACT.shock = ACT.surprise;
+
+    // ---------- 키위와 화이트하우스에 탄 모습 ----------
+    function rider(act, i, seated) {
+        if (act === 'run') act = 'walk';
+        const A = ACT[act] || ACT.idle, n = wrap(i, A.n), o = { ...A.f(n / A.n, n), by: 0, head: [0, 0], hipX: 0 };
+        o.lean = clamp(o.lean || 0, -2, 2);
+        if (seated) Object.assign(o, { seat: true, ff: [7, -7, 0.1] });
+        if (act === 'walk') Object.assign(o, { hf: seated ? [6, 11, -1] : [-10, 10], hb: seated ? [11, 7, -1] : [11, 9, -1], lean: seated ? 1 : 0.6 });
+        if (act === 'idle' && seated) Object.assign(o, { hf: [6, 11.4, -1], hb: [11, 7.4, -1] });
+        return o;
+    }
+    const canvasFor = (w, h, ox, oy) => new Sculpt(w, h, ox, oy);
+    Heroes.register('shark', ACT, p => draw(p));
+    Heroes.register('shark+kiwi', Heroes.KIWI, (p, act, i) => {
+        if (act === 'attack') p = { ...p, tongue: 0, head: [-2, i > 2 ? 5 : 2] };
+        const s = Heroes.kiwi({ ...p, saddle: true }, 136, 134, 60, 124), R = draw(rider(act, i, true)), up = Math.round(p.by || 0);
+        s.stampOn(R, -12, -1 + up);
+        return s;
+    });
+    // 집은 키가 커서 난간 안쪽에 허리까지 들어가 선다
+    Heroes.register('shark+house', Heroes.HOUSE, (p, act, i) => Heroes.house({ ...p, rider: rider(act, i, false), riderDraw: draw, riderX: 0, riderY: -33 }, canvasFor(136, 156, 66, 146)));
+
+    // 대화창 초상화
+    const portraits = new Map();
+    function portrait(eye = 'squeeze', mouth = 'tongue', hat = 'n') {
+        if (eye === 'blink') eye = 'squeeze'; const key = [eye, mouth, hat].join();
+        if (!portraits.has(key)) { const [c, g] = GFX.makeCanvas(80, 80), k = 1.28, s = draw({ turn: 0, eye, mouth, hat }, k).bake(); g.drawImage(s, 40 - Math.round(58 * k), 80 - Math.round((106 - 33) * k)); portraits.set(key, c); }
+        return portraits.get(key);
+    }
 
     const cache = new Map();
     // 구워진 프레임. mir: 왼쪽을 볼 때(뒤집어 그릴 때) 가슴 글씨가 바로 보이는 판
@@ -308,5 +344,8 @@ const Shark = (() => {
     // 이동 거리(px)에 맞는 걷기 프레임
     const stride = (dist, act = 'walk') => { const A = ACT[act]; return Math.floor(((dist / (4 * A.S)) % 1 + 1) % 1 * A.n); };
 
-    return { frame, frames, stride, draw };
+    // 변신했을 때 쏘는 별
+    const stars = [];
+    const star = i => { i = wrap(i, 4); if (!stars[i]) { const s = new Sculpt(24, 24, 12, 12), P = []; for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5 + i * Math.PI / 10, r = k % 2 ? 4.4 : 9; P.push([Math.cos(a) * r, Math.sin(a) * r, 1]); } s.blob(ramp('#FFD65A'), P, { sharp: 1, inflate: 3, ao: 0 }); stars[i] = s.bake(); } return stars[i]; };
+    return { frame, frames, stride, draw, portrait, star };
 })();

@@ -94,7 +94,7 @@ const Heroes = (() => {
     function head(eye, mouth, K = 1) {
         const key = [eye, mouth, K].join();
         if (headCache.has(key)) return headCache.get(key);
-        const H = HAIR, s = K === 1 ? new Sculpt(56, 56, 26, 30) : new Sculpt(40 * K, 46 * K, 20 * K, 27 * K, K);
+        const H = HAIR, s = K === 1 ? new Sculpt(56, 56, 26, 30) : K < 2 ? new Sculpt(72, 80, 36, 50, K) : new Sculpt(40 * K, 46 * K, 20 * K, 27 * K, K);
         s.blob(SKIN, [[-10, -6], [-10.4, 2], [-7.4, 8.6], [-1, 11.8], [3.6, 12], [8.6, 9.6], [11.8, 4], [12, -4], [8, -11], [-4, -12]], { inflate: 10, bulge: 0.5, lift: 0.5 });
         for (const [x, y, n] of [[-5, 7, 4], [9, 6, 3]]) for (let i = 0; i < n; i++) { s.dot(PINK, i === 1 ? 5 : 4, x + i, y, { on: 1 }); if (i < n - 1) s.dot(PINK, 4, x + i, y + 1, { on: 1 }); }
         const key2 = { K: [INK, 0], D: [EYE, 1], M: [EYE, 3], L: [EYE, 5], W: [WHITE, 6], w: [WHITE, 5], s: [LIP, 1], r: [MOUTH, 2], p: [TONGUE, 4] };
@@ -331,7 +331,7 @@ const Heroes = (() => {
         const bricks = (x, y) => { const yy = Math.floor(y - ry), xx = Math.floor(x); return ((yy % 3) + 3) % 3 === 0 ? 2 : (((xx + (Math.floor(yy / 3) & 1) * 2) % 5) + 5) % 5 === 0 ? 2 : 4.4 - (x + 20) * 0.12; };
         box(s, BRICK, -20, -62 + ry, -13, -42 + ry, bricks); box(s, BRICK, -21.4, -65 + ry, -11.6, -62 + ry, (x, y) => y < -64 + ry ? 5.4 : 3.6);
         // 크림이는 난간 안쪽에 서 있고 허리 아래는 난간과 지붕에 가린다
-        if (p.rider) { const R = creamSwing(p.rider); s.stampOn(R, p.riderX || 2, -46 + ry); s.riderHands = R.hands; }
+        if (p.rider) { const R = (p.riderDraw || creamSwing)(p.rider); s.stampOn(R, p.riderX === undefined ? 2 : p.riderX, (p.riderY || -46) + ry); s.riderHands = R.hands; }
         // 지붕: 기와 줄무늬 사다리꼴 + 처마
         const rTop = -52 + ry, rBot = -37 + ry;
         s._fill(ROOF, -30, rTop, 30, rBot, (x, y) => {
@@ -511,5 +511,6 @@ const Heroes = (() => {
         portCache.set(k, c); return c;
     }
 
-    return { frame, big, frames, stride, badge, portrait, kiwiFace, houseFace, cream, kiwi, house, ITEM, step, joint, SKIN, WHITE, INK, GOLD };
+    const register = (id, A, make) => { SETS[id] = { A, make }; };
+    return { register, KIWI, HOUSE, frame, big, frames, stride, badge, portrait, kiwiFace, houseFace, cream, kiwi, house, ITEM, step, joint, SKIN, WHITE, INK, GOLD };
 })();
