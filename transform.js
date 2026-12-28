@@ -82,9 +82,9 @@ const Transform = (() => {
 
     // 비스듬한 띠 모양 컷. 크게 조각한 크림이의 신발, 가슴, 모자를 차례로 보여준다
     const CUTS = [
-        { y: -12.5, R: SKY, cols: ['#EAF8FF', '#C4E8FA', '#9AD3F2', '#74B4E4'], from: -1 },
-        { y: -33, R: PINK, cols: ['#FFF2F5', '#FFD6E0', '#FBB2C6', '#EE8FB0'], from: 1 },
-        { y: -76, R: LILAC, cols: ['#F8F1FF', '#E3D2FC', '#C9ADF4', '#AA8AE2'], from: -1 }];
+        { y: -8, R: SKY, cols: ['#EAF8FF', '#C4E8FA', '#9AD3F2', '#74B4E4'], from: -1 },
+        { y: -19, R: PINK, cols: ['#FFF2F5', '#FFD6E0', '#FBB2C6', '#EE8FB0'], from: 1 },
+        { y: -56, R: LILAC, cols: ['#F8F1FF', '#E3D2FC', '#C9ADF4', '#AA8AE2'], from: -1 }];
     const CK = 4;
     const cutArt = (i, W, h) => memo(['cut', i, W, h].join(), () => {
         const C = CUTS[i], [c, g] = makeCanvas(W, h), im = g.createImageData(W, h), d = im.data, P = C.cols.map(GFX.hexToRgb);
