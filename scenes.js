@@ -208,7 +208,7 @@ const Scenes = (() => {
         S.emote(h, 'sweat', 90); yield* S.say('키위', '라룩? (번역: 방금 배 속이라고 했지?)', { eye: 'n' });
         yield* S.say('화이트하우스', '안 그랬는데? 자, 어서 옥상에 타렴!', { eye: 'happy' });
         // 옥상으로 폴짝
-        const x = r.x; S.del(r); const k = pal || S.add('kiwi', x, {}), c = S.add(heroId(S), x - 4, { y: foot ? 0 : -14, base: -40, z: 3, shadow: 0 }); k.to = undefined; k.mv = null; k.face = 1; S.go(c, h.x + 2, 2.3, 'walk'); c.air = 1; c.vy = -7.4; Snd.play('jump'); yield* S.until(() => !c.air && c.to === undefined); S.del(c); S.del(h);
+        const x = r.x; S.del(r); const k = pal || S.add('kiwi', x, {}), c = S.add(heroId(S), x - 4, { y: foot ? 0 : -14, base: -46, z: 3, shadow: 0 }); k.to = undefined; k.mv = null; k.face = 1; S.go(c, h.x + 2, 2.3, 'walk'); c.air = 1; c.vy = -7.4; Snd.play('jump'); yield* S.until(() => !c.air && c.to === undefined); S.del(c); S.del(h);
         const n = S.add(heroId(S, 'house'), h.x, { z: 1 }); Snd.play('land'); S.set(n, 'cheer'); S.set(k, 'cheer'); yield* S.wait(50); S.set(n, 'idle'); S.set(k, 'idle');
         S.banner('화이트하우스 탑승!', '옥상에 타면 틀려도 덜 아파요', { hex: '#6AB8FF', side: '#1E3A8A' }); Snd.play('clear'); yield* S.wait(80); S.go(k, S.edge + 90, 3.4); yield* S.wait(12); S.go(n, S.edge + 40, 3.1); yield* S.wait(90); yield* S.fade(1);
     }
