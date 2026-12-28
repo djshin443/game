@@ -166,6 +166,23 @@ const Transform = (() => {
             white(g, W, H, 1 - u / 26);
         }
     }
+    // 첫 화면용 짧은 변신: 리본이 감아 오르고, 빛기둥 속에서 모습이 바뀌고, 별과 꽃잎이 터진다
+    // u: 0~1, 절반에서 빛이 몸을 다 가린 순간에 그림을 바꾼다. 언제나 한 사람만 그린다
+    function stroll(g, x, foot, u, before, after) {
+        const up = clamp(u / 0.42, 0, 1), off = clamp((u - 0.56) / 0.26, 0, 1), sp = u * 13, ribbons = front => { if (off < 1) for (const b of [0, 1]) ribbon(g, x, foot - 2, b ? SKY : PINK, 104, off, up, sp, b * Math.PI, front); };
+        const beam = clamp(1 - Math.abs(u - 0.5) / 0.13, 0, 1), done = u >= 0.5;
+        if (beam > 0) GFX.light(g, x, foot - 50, 90, '#FFE0F0', beam * 0.8);
+        ribbons(false); GFX.spr(g, done ? after : before, x, foot); ribbons(true);
+        if (beam > 0) for (const [k, c] of [[1, '#FFC8E0'], [0.86, '#FFE6D0'], [0.7, '#FFFFFF']]) {
+            const w = Math.round(46 * ease(beam) * k); g.fillStyle = c; for (let y = 0; y <= foot + 3; y++) { const r = y > foot - 6 ? w * Math.sqrt(Math.max(0, 1 - ((y - foot + 6) / 10) ** 2)) : w, e = hash(y >> 1, Math.floor(u * 60)) * 3; g.fillRect(Math.round(x - r + e), y, Math.round(r * 2 - e * 2), 1); }
+        }
+        if (!done) for (let k = 0; k < 22; k++) { const q = (u * 5 + hash(k, 7)) % 1, a = hash(k, 8) * TAU, r = (1 - q) * 84; twinkle(g, x + Math.cos(a) * r, foot - 46 + Math.sin(a) * r * 0.8, q * 3, '#FFFFFF', '#FFD65A'); }
+        else {
+            const v = clamp((u - 0.52) / 0.48, 0, 1), r = ease(v * 1.4) * 92, s = 1 - v;
+            for (let k = 0; k < 10; k++) { const a = k / 10 * TAU + v; if (s > 0.12) GFX.spr(g, star([GOLD, PINK, SKY][k % 3], Math.max(2, Math.round(6 * s)), Math.floor(v * 14 + k) % 4), x + Math.cos(a) * r, foot - 48 + Math.sin(a) * r * 0.62); }
+            if (v < 0.96) for (let k = 0; k < 18; k++) { const a = hash(k, 4) * TAU, d = 34 + hash(k, 5) * 70 * ease(v * 2), px = Math.cos(a) * d; if (Math.abs(px) > 28) GFX.spr(g, petal(Math.floor(v * 16 + k) % 8), x + px, foot - 84 + Math.sin(a) * d * 0.4 + v * v * 80); }   // 얼굴 앞은 비운다
+        }
+    }
     // 끊김이 없도록 미리 구워 둘 일감 목록
     function jobs(W, H) {
         const q = [];
@@ -176,5 +193,5 @@ const Transform = (() => {
         for (let i = 0; i < 3; i++) q.push(() => cutArt(i, W, Math.round(H * 0.4)));
         return q;
     }
-    return { LEN, T, draw, jobs };
+    return { LEN, T, draw, jobs, stroll };
 })();

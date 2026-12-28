@@ -333,6 +333,9 @@ const Shark = (() => {
         return portraits.get(key);
     }
 
+    // 갈아타기 단추에 들어가는 작은 얼굴
+    let small = null;
+    function badge() { if (!small) { const [c, g] = GFX.makeCanvas(28, 25); GFX.spr(g, frame('front', 0), 14, 71); small = c; } return small; }
     const cache = new Map();
     // 구워진 프레임. mir: 왼쪽을 볼 때(뒤집어 그릴 때) 가슴 글씨가 바로 보이는 판
     function frame(act, i = 0, K = 1, mir = false) {
@@ -347,5 +350,5 @@ const Shark = (() => {
     // 변신했을 때 쏘는 별
     const stars = [];
     const star = i => { i = wrap(i, 4); if (!stars[i]) { const s = new Sculpt(24, 24, 12, 12), P = []; for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5 + i * Math.PI / 10, r = k % 2 ? 4.4 : 9; P.push([Math.cos(a) * r, Math.sin(a) * r, 1]); } s.blob(ramp('#FFD65A'), P, { sharp: 1, inflate: 3, ao: 0 }); stars[i] = s.bake(); } return stars[i]; };
-    return { frame, frames, stride, draw, portrait, star };
+    return { frame, frames, stride, draw, portrait, badge, star };
 })();
