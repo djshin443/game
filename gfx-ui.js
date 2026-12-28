@@ -144,9 +144,9 @@ const UI = (() => {
     // ---------- 만난 친구 골라 타기 ----------
     // 상태창 바로 아래 왼쪽: 점프하는 엄지에서 멀고, 달리는 길을 가리지 않는 자리
     const CHIP_W = 32, CHIP_H = 29;
-    function chips(g, list, cur, wait, t, tip, on) {
+    function chips(g, list, cur, wait, t, tip, on, shark) {
         list.forEach((id, i) => {
-            const x = 5 + i * (CHIP_W + 4), y = BAR + 4, sel = id === cur, dy = press === 'ride-' + id ? 1 : 0, c = Heroes.badge(id || 'cream');
+            const x = 5 + i * (CHIP_W + 4), y = BAR + 4, sel = id === cur, dy = press === 'ride-' + id ? 1 : 0, c = !id && shark ? Shark.badge() : Heroes.badge(id || 'cream');
             panel(g, x, y + dy, CHIP_W, CHIP_H, sel ? 'gold' : 'blue', { flat: 1 });
             g.save(); g.beginPath(); g.rect(x + 2, y + 2 + dy, CHIP_W - 4, CHIP_H - 4); g.clip(); g.drawImage(c, x + Math.round((CHIP_W - c.width) / 2), y + CHIP_H - 2 - c.height + dy); g.restore();
             if ((id === wait || (tip && !sel)) && Math.floor(t / 9) % 2) { g.fillStyle = '#FFFFFF'; g.fillRect(x + 2, y, CHIP_W - 4, 1); g.fillRect(x + 2, y + CHIP_H - 1, CHIP_W - 4, 1); g.fillRect(x, y + 2, 1, CHIP_H - 4); g.fillRect(x + CHIP_W - 1, y + 2, 1, CHIP_H - 4); }

@@ -374,7 +374,7 @@
         if (P.intro < 130 && !P.sw && run) { const a = clamp(Math.min(P.intro / 10, (130 - P.intro) / 14), 0, 1), L = UI.logo(World.name(P.n), { up: 1 }); g.globalAlpha = a; GFX.spr(g, L, W / 2, Math.round(H * 0.3 - (1 - a) * 12)); g.globalAlpha = 1; }
         if (run && P.friends.length && P.qs === 0) {
             const tip = !G.chosen && G.tips < 3 && P.intro > 150 && P.intro < 420; if (tip && P.intro === 151) G.tips++;
-            UI.chips(g, ['', ...P.friends], P.sw ? P.sw.to : P.ride, P.want, T, tip, paused || fadeThen ? null : choose);
+            UI.chips(g, ['', ...P.friends], P.sw ? P.sw.to : P.ride, P.want, T, tip, paused || fadeThen ? null : choose, G.shark);
         }
         // 처음 두 번은 첫 도둑이 다가올 때 알려 준다
         if (run && !P.q && !P.sw && (P.tipD || G.dodgeTip < 2) && !(P.friends.length && !G.chosen && P.intro < 420)) {
