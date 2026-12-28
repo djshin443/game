@@ -1,1168 +1,603 @@
-// 게임 로직 관련 함수들
+// ============================================================
+// game.js - 진행: 타이틀 → 공부할 내용 고르기 → 이야기 → 스테이지 1~20(달리기 + 수학 문제) → 엔딩 → 성적표
+//  1초에 60번 똑같은 간격으로 계산하고, 화면은 작은 캔버스 하나(Display)에만 그린다.
+// ============================================================
+'use strict';
 
-const canvas = document.getElementById('gameCanvas');
-const ctx = canvas.getContext('2d');
-ctx.imageSmoothingEnabled = false;
+(() => {
+    const { clamp, lerp, hash } = GFX;
+    const FLOOR = Scenes.FLOOR, FEET = Scenes.FEET, LAST = 20, MAGIC = 10, SLIPS = 3;        // 10문제를 잇달아 맞히면 변신, 변신 중에 모두 3번 틀리면 원래 모습
+    const store = {
+        get(k, d) { try { const v = JSON.parse(localStorage.getItem('cream-math.' + k)); return v === null ? d : v; } catch (e) { return d; } },
+        set(k, v) { try { localStorage.setItem('cream-math.' + k, JSON.stringify(v)); } catch (e) { /* 저장 불가 */ } },
+        del(k) { try { localStorage.removeItem('cream-math.' + k); } catch (e) { /* 저장 불가 */ } }
+    };
 
-// 픽셀 스케일과 물리 상수
-let PIXEL_SCALE = 3;
-const GRAVITY = 0.8;
-const JUMP_POWER = -18;
-const JUMP_FORWARD_SPEED = 6;
-let GROUND_Y = 240; // 동적으로 변경됨
+    let W = 480, H = 270, T = 0;
+    let mode = 'load';                                                     // load | title | study | scene | card | play | magic | letter | result
+    let menu = null;                                                       // 겹쳐 뜨는 창: help | records | null
+    let paused = false, stage = null, card = null, P = null, R = null;     // 이야기 무대, 이동 지도, 플레이, 성적표
+    let pickSet = null, magic = null, letter = null;                       // 고르는 중인 공부 내용, 변신 장면, 숨은 편지
+    let G = null;                                                          // 한 판의 기록
+    let fadeA = 1, fadeTo = 0, fadeThen = null, page = 0;
 
-// 모바일 감지 함수
-function isMobileDevice() {
-    return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || 
-           ('ontouchstart' in window) || 
-           (navigator.maxTouchPoints > 0);
-}
+    const newRun = () => ({ id: Date.now(), stage: 1, score: 0, snacks: 0, hp: 100, total: 0, right: 0, combo: 0, maxCombo: 0, wrong: [], missed: [], frames: 0, ride: '', met: {}, chosen: false, tips: 0, dodged: 0, dodgeTip: 0, shark: false, slips: 0, letter: false, study: store.get('study', { dans: [2, 3], ops: [] }) });
+    const fy = () => H - FLOOR;
+    const reviewRate = n => n === LAST ? 0.7 : n > 8 ? 0.5 : 0.3;
+    const speedUp = n => n > 8 ? Math.min(1.6, 1 + (n - 8) * 0.06) : 1;
+    const friendsAt = n => n >= 6 ? ['kiwi', 'house'] : n >= 3 ? ['kiwi'] : [];                    // 그때까지 만난 친구
+    const heroId = ride => (G && G.shark ? 'shark' : 'cream') + (ride ? '+' + ride : '');
+    const ACTS = [['run', 8], ['jump', 3], ['idle', 6], ['attack', 7], ['hurt', 3], ['cheer', 6]];
+    const headTop = () => (P.ride === 'house' ? 112 : P.ride ? 80 : 60) + (G.shark ? 22 : 0);            // 머리끝까지의 높이
+    const accuracy = () => G.total ? Math.round(G.right / G.total * 100) : 0;
 
-// 디바이스별 점프 파워 계산
-function getJumpPower() {
-    if (isMobileDevice()) {
-        // 모바일에서는 점프 파워를 줄임
-        return -14;
-    } else {
-        // PC에서는 기본 점프 파워
-        return -18;
+    // ---------- 화면 전환 ----------
+    function go(f) { if (fadeThen) return; fadeTo = 1; fadeThen = f; }
+    function toTitle() { mode = 'title'; menu = null; paused = false; P = stage = card = R = magic = letter = null; fadeTo = 0; }
+    function playScene(script, then, arg) { mode = 'scene'; paused = false; stage = new Scenes.Stage(W, H); stage.then = then; stage.shark = !!(G && G.shark); stage.run(script, arg); fadeA = 0; fadeTo = 0; }
+    function endScene() { const f = stage.then; stage = null; f(); }
+    function startNew() { G = newRun(); playScene(Scenes.opening, () => toCard(1)); }
+    function resume() { const s = store.get('save'); if (!s) return startNew(); G = { ...newRun(), ...s, hp: 100 }; toCard(G.stage); }
+    const save = () => store.set('save', { ...G, combo: 0, shark: false, slips: 0, checkpoint: null });
+
+    // 이동 지도: 다음 배경과 캐릭터 그림을 미리 준비하는 시간이기도 하다
+    function toCard(n) {
+        mode = 'card'; G.stage = n; card = { n, age: 0, jobs: null, ready: false }; fadeA = 1; fadeTo = 0; P = null;
+        G.checkpoint = null; save(); G.checkpoint = JSON.stringify({ ...G, checkpoint: null });
+        const jobs = [], add = (id, acts) => { for (const [a, k] of acts) for (let i = 0; i < Math.min(k, Heroes.frames(id, a)); i++) jobs.push(() => Heroes.frame(id, a, i)); };
+        for (const r of ['', ...friendsAt(n)]) { add('cream' + (r ? '+' + r : ''), ACTS); if (G.shark) add(heroId(r), ACTS); if (r) add(r, [['run', 8], ['jump', 3], ['idle', 6], ['cheer', 6]]); }
+        for (const ch of lettersFor(n)) for (let i = 0; i < 8; i++) jobs.push(() => Mobs.letter(ch, i)); for (const k of World.obstacles(n)) jobs.push(() => Mobs.obstacle(k)); for (let i = 0; i < 8; i++) jobs.push(() => Mobs.snack(i)); for (let i = 0; i < 10; i++) jobs.push(() => Mobs.FX.boom(i));
+        if (n === LAST) for (let i = 0; i < Mobs.BOSS_N; i++) for (const m of ['angry', 'hurt', 'wind']) jobs.push(() => Mobs.boss(i, m, bossK()));
+        card.jobs = jobs;
     }
-}
-
-// 게임 상태 먼저 초기화
-let gameState = {
-    running: false,
-    score: 0,
-    stage: 1,
-    selectedDans: [],
-    selectedOps: [],
-    selectedCharacter: 'jiyul',
-    distance: 0,
-    speed: 4,
-    questionActive: false,
-    currentEnemy: null,
-    backgroundOffset: 0,
-    currentQuestion: '',
-    correctAnswer: 0,
-    isMoving: true,
-    cameraX: 0,
-    screenShake: 0,
-    shakeTimer: 0,
-    mountEnabled: false  // 탑승 기능 사용 여부
-};
-
-// 플레이어 캐릭터 초기화
-let player = {
-    x: 100,
-    y: 240,
-    worldX: 100,
-    width: 16 * PIXEL_SCALE,
-    height: 16 * PIXEL_SCALE,
-    hp: 100,
-    animFrame: 0,
-    animTimer: 0,
-    sprite: 'jiyul',
-    velocityY: 0,
-    velocityX: 0,
-    isJumping: false,
-    onGround: true,
-    runSpeed: 4
-};
-
-// 게임 오브젝트들
-let obstacles = [];
-let enemies = [];
-
-// 캔버스 크기 조정 (모바일 가로 최적화)
-function resizeCanvas() {
-    const container = document.getElementById('gameContainer');
-    const controls = document.getElementById('controls');
-    const controlsHeight = controls ? controls.offsetHeight : 0;
-    
-    // 실제 화면 크기 가져오기
-    const screenWidth = window.innerWidth;
-    const screenHeight = window.innerHeight - controlsHeight;
-    
-    canvas.width = screenWidth;
-    canvas.height = screenHeight;
-    
-    // 모바일 가로 모드 감지
-    if (screenWidth > screenHeight) {
-        // 가로 모드 - 픽셀 스케일 조정
-        PIXEL_SCALE = Math.floor(screenHeight / 120); // 화면 높이에 맞춰 스케일 조정
-        if (PIXEL_SCALE < 2) PIXEL_SCALE = 2;
-        if (PIXEL_SCALE > 4) PIXEL_SCALE = 4;
-    } else {
-        // 세로 모드
-        PIXEL_SCALE = 3;
+    function cardDone() {
+        const n = card.n; card = null;
+        if (n === 3 && !G.met.kiwi) return playScene(Scenes.meetKiwi, () => { G.ride = 'kiwi'; begin(n); });
+        if (n === 6 && !G.met.house) return playScene(Scenes.meetHouse, () => { G.ride = 'house'; begin(n); }, G.ride);
+        begin(n);
     }
-    
-    // 캐릭터 크기 재조정
-    if (player) {
-        player.width = 16 * PIXEL_SCALE;
-        player.height = 16 * PIXEL_SCALE;
-    }
-    
-    // 바닥 위치 재조정
-    GROUND_Y = screenHeight - (screenHeight * 0.25);
-    
-    // 플레이어 위치 조정 (gameState가 존재할 때만)
-    if (player && gameState && !gameState.questionActive) {
-        player.y = GROUND_Y;
-    }
-}
 
-// 전체화면 기능
-function toggleFullscreen() {
-    // iOS 감지
-    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
-    
-    if (isIOS) {
-        // iOS에서는 풀스크린 대신 안내 메시지 표시
-        showIOSFullscreenGuide();
-        return;
-    }
-    
-    // 안드로이드 및 기타 브라우저
-    if (!document.fullscreenElement && 
-        !document.webkitFullscreenElement && 
-        !document.mozFullScreenElement && 
-        !document.msFullscreenElement) {
-        
-        const elem = document.documentElement;
-        
-        if (elem.requestFullscreen) {
-            elem.requestFullscreen();
-        } else if (elem.webkitRequestFullscreen) {
-            elem.webkitRequestFullscreen();
-        } else if (elem.mozRequestFullScreen) {
-            elem.mozRequestFullScreen();
-        } else if (elem.msRequestFullscreen) {
-            elem.msRequestFullscreen();
+    // ============================================================
+    // 스테이지 만들기
+    // ============================================================
+    // 스테이지마다 새 숫자 도둑이 두 개씩, 뒤로 가면 셈 기호 도둑까지 섞여 나온다
+    const THIEVES = '1234567890+-×÷';
+    function lettersFor(n) { const a = (n - 1) * 2, L = []; for (let i = 0; i < 5; i++) L.push(THIEVES[n > 7 ? Math.floor(hash(n, i) * 14) : i < 4 ? a + (i & 1) : Math.floor(hash(n, 9) * (a + 2))]); return L; }
+    function begin(n) {
+        // 직접 고른 적이 없으면 이야기대로 번갈아 타고, 한 번 고르면 그 선택을 계속 따른다
+        const F = friendsAt(n), plan = World.ride(n), had = F.includes(G.ride) || G.chosen ? G.ride : plan, swap = !G.chosen && n > 6 && had !== plan;
+        P = { n, theme: World.theme(n), x: 0, v: 0, ride: had, friends: F, want: null, auto: swap ? plan : null, sw: null, comps: [], hx: 0, y: 0, vy: 0, jumps: 0, buf: 0, act: 'run', at: 0, dist: 0, objs: [], lift: 0, met: 0, tries: 0, gags: [], g: null, q: null, qs: 0, pops: [], bits: new Bits(), shake: 0, state: 'run', intro: 0, stun: 0, clear: 0, hint: n === 1 ? 260 : 0, blocked: 0, speed: 2.15 + Math.min(n, 12) * 0.045 };
+        G.ride = had; G.met = { kiwi: n >= 3, house: n >= 6 }; save();
+        P.comps = follow(P.ride).map(([id, off]) => ({ id, off, x: off, y: 0, vy: 0, dist: 0, v: 0 })); P.hx = heroX();
+        const L = lettersFor(n), obs = World.obstacles(n), rnd = Math.random; let x = swap ? 640 : 380, sn = Math.floor(rnd() * 8);
+        const arc = (cx, base, k) => { for (let i = 0; i < k; i++) { const u = k > 1 ? i / (k - 1) * 2 - 1 : 0; P.objs.push({ t: 'snack', k: (sn++) % 8, x: cx + u * (k - 1) * 11, y: -base + u * u * 20, ph: i }); } };
+        const mobs = n === LAST ? 2 : 5;
+        for (let m = 0; m < mobs; m++) {
+            const c = 1 + (rnd() < 0.55 ? 1 : 0) + (n > 10 && rnd() < 0.4 ? 1 : 0);
+            for (let i = 0; i < c; i++) { const k = obs[Math.floor(rnd() * obs.length)], [w, h] = Mobs.OB[k]; P.objs.push({ t: 'ob', k, x, w, h }); arc(x, 74, 5); x += 178 + rnd() * 60; }
+            if (rnd() < 0.7) { arc(x, 22, 1); arc(x + 24, 22, 1); arc(x + 48, 22, 1); x += 90; }
+            x += 130; P.objs.push({ t: 'mob', ch: L[m], x, y: 0, hp: 1, max: 1, dist: rnd() * 17, st: 'walk' }); x += 330;
         }
-        
-        // 화면 방향 잠금 시도
-        if (screen.orientation && screen.orientation.lock) {
-            screen.orientation.lock('landscape').catch(() => {});
+        if (n === LAST) { x += 60; P.objs.push({ t: 'boss', x, y: 0, hp: 5, max: 5, dist: 0, st: 'wait', mood: 'angry', met: false }); x += 200; }
+        P.end = x; mode = 'play'; paused = false; fadeA = 1; fadeTo = 0;
+    }
+    // 문제창 위 공간에 대마왕의 왕관까지 다 들어가는 크기
+    const bossK = () => clamp(Math.floor((UI.quizFeet(W, H) - UI.BAR - 3) / 138 * 20) / 20, 0.6, 1);
+    // 뒤따르는 친구 자리: 방금 내린 친구가 바로 뒤에 선다
+    const follow = (ride, prev) => { let x = 0; return P.friends.filter(k => k !== ride).sort((a, b) => (b === prev) - (a === prev)).map((id, i) => [id, x = i ? x - 72 : ride ? -82 : id === 'house' ? -56 : -64]); };
+    const heroX = () => P.comps.length > 1 ? 172 : P.comps.length ? clamp(Math.round(W * 0.27), 132, 170) : clamp(Math.round(W * 0.25), 104, 150);
+    const half = () => P.ride === 'house' ? 21 : P.ride ? 18 : 10;
+    const pop = (text, x, y, o = {}) => P.pops.push({ text, x, y, age: 0, life: 56, ...o });
+    const foe = () => { let b = null; for (const o of P.objs) if ((o.t === 'mob' || o.t === 'boss') && o.st !== 'dead' && o.st !== 'passed' && (!b || o.x < b.x)) b = o; return b; };
+    // 도둑과 몸이 닿는 거리. 발이 LEAP보다 높으면 머리 위로 지나간다
+    const LEAP = 30, reach = () => (P.ride === 'house' ? 24 : P.ride ? 40 : 14) + 14;
+
+    function jump() {
+        if (P && P.state === 'gag' && P.g.end && P.g.s > P.g.end + 24) P.g.s = Math.max(P.g.s, P.g.end + 70);     // 웃음은 눌러서 넘길 수 있다
+        if (!P || P.state !== 'run' || P.stun > 0 || P.clear) return;
+        if (P.sw) { P.buf = 12; return; }
+        const b = foe(); if (b && b.t === 'boss' && b.x - P.x < 290) return;                    // 대마왕은 뛰어넘을 수 없다
+        const ground = P.y >= P.floor0 - 0.01 && P.vy >= 0;
+        if (ground) { P.vy = P.ride === 'house' ? -5.7 : -6.4; P.jumps = 1; Snd.play('jump'); P.bits.dust(P.x, P.y, 4); P.hint = Math.min(P.hint, 60); P.buf = 0; }
+        else if (P.ride === 'kiwi' && P.jumps < 2) { P.vy = -5.8; P.jumps = 2; Snd.play('jump2'); P.bits.sparks(P.x, P.y - 4, 7, '#8AF0C8', 1.6); P.buf = 0; if (!P.told2) { P.told2 = 1; pop('2단 점프!', 0, P.y - headTop() - 12, { dx: 0, c: Txt.POISON }); } }
+        else P.buf = 8;
+    }
+
+    // ============================================================
+    // 플레이 계산
+    // ============================================================
+    function hero() {
+        // 땅 높이: 장애물 위에 올라설 수 있다
+        const hw = half(); let floor0 = 0;
+        for (const o of P.objs) if (o.t === 'ob' && Math.abs(o.x - P.x) < o.w / 2 + hw - 5 && P.y <= -o.h + 5) floor0 = Math.min(floor0, -o.h);
+        P.floor0 = floor0;
+        if (P.y < floor0 || P.vy < 0) {
+            P.vy += P.vy < -1.2 ? 0.3 : P.vy < 1.2 ? 0.17 : 0.46;
+            // 도둑 머리 위에서는 살짝 더 떠 있어서 여유 있게 넘어간다
+            if (P.vy > 0 && P.y > -48 && P.y <= -LEAP && P.objs.some(o => o.t === 'mob' && (o.st === 'walk' || o.st === 'passed' || o.st === 'gag') && o.x - P.x < reach() && o.x - P.x > -half() - 10)) P.vy = P.y > -38 ? 0 : Math.min(P.vy, 0.4);
+            P.y += P.vy;
+            if (P.vy > 0 && P.y >= floor0) { P.y = floor0; P.vy = 0; P.jumps = 0; Snd.play('land'); P.bits.dust(P.x, P.y, 5, 0.2); if (P.buf > 0) jump(); }
+        } else { P.y = floor0; P.vy = 0; P.jumps = 0; }
+        if (P.buf > 0) P.buf--;
+    }
+    function companion(c) {
+        const to = P.x + c.off, want = clamp(to - c.x, 0, P.speed * 1.6), hw = c.id === 'house' ? 21 : 18; let v = want, fl = 0;
+        for (const o of P.objs) if (o.t === 'ob') {
+            const near = o.x - o.w / 2 - hw - c.x; if (near > -7 && near < 16 && c.y >= 0 && want > 0.4) c.vy = -5.9;
+            if (c.x + v + hw > o.x - o.w / 2 && c.x < o.x && c.y > -o.h + 4) v = 0;
+            if (Math.abs(o.x - c.x) < o.w / 2 + hw - 5 && c.y <= -o.h + 5) fl = Math.min(fl, -o.h);
+        } else if (o.t === 'mob' && (o.st === 'passed' || (o.st === 'gag' && P.g && P.g.s < 0 && o.x < P.x))) { const near = o.x - 14 - hw - c.x; if (near > 0 && near < 14 && c.y >= 0 && want > 0.4) c.vy = -6.4; }
+        c.x += v; c.dist += v; c.v = v;
+        if (c.y < fl || c.vy < 0) { c.vy += 0.32; c.y += c.vy; if (c.vy > 0 && c.y >= fl) { c.y = fl; c.vy = 0; } } else { c.y = fl; c.vy = 0; }
+        // 화면 밖으로 처지면 바로 뒤에서 다시 달려온다
+        if (P.x - c.x > P.hx + 60) { c.x = P.x - P.hx - 50; c.y = Math.min(c.y, 0); }
+    }
+    // ---------- 만난 친구 골라 타기 ----------
+    function choose(id) {
+        if (!P || P.state !== 'run' || paused || fadeThen || !(id === '' || P.friends.includes(id))) return;
+        P.auto = null; P.want = id === (P.sw ? P.sw.to : P.ride) ? null : id; if (P.want === null) return;
+        G.chosen = true; Snd.play('select'); const s = store.get('save'); if (s) store.set('save', { ...s, ride: id, chosen: true });
+    }
+    // 가까이에 장애물이 있으면 멈춰서 서로 뛰어넘고, 길이 비어 있으면 달리면서 갈아탄다
+    function startSwap(to) {
+        const from = P.ride, near = P.objs.some(o => (o.t === 'ob' || (o.t === 'mob' && o.st === 'walk')) && o.x > P.x - 190 && o.x < P.x + P.speed * 40 + 70), slot = Object.fromEntries(follow(to, from));
+        const land = (id, b) => { const hw = id === 'house' ? 21 : 18; let y = 0; if (b) for (const o of P.objs) if (o.t === 'ob' && Math.abs(o.x - P.x - b) < o.w / 2 + hw - 5) y = Math.min(y, -o.h); return y; };
+        P.sw = { from, to, t: 0, near, items: P.friends.map(id => { const c = P.comps.find(q => q.id === id), b = id === to ? 0 : slot[id]; return { id, a: c ? c.x - P.x : 0, ya: c ? c.y : 0, b, yb: near ? land(id, b) : 0 }; }) };
+        P.want = null; P.at = 0; Snd.play('jump'); pop({ '': '내려서 달리기!', kiwi: '키위 타기!', house: '화이트하우스 타기!' }[to], 0, -132, { dx: 0, c: Txt.ICE });
+    }
+    function endSwap() {
+        const S = P.sw; P.sw = null; P.ride = G.ride = S.to; P.act = 'run';
+        P.comps = S.items.filter(q => q.id !== S.to).sort((p, q) => q.b - p.b).map(q => ({ id: q.id, off: q.b, x: P.x + q.b, y: q.yb, vy: 0, dist: P.dist + q.b, v: 0 }));
+        // 몸이 커지면서 앞 장애물에 끼지 않게 살짝 물러선다
+        for (const o of P.objs) if (o.t === 'ob' && o.x > P.x) { const lim = o.x - o.w / 2 - half(); if (P.x > lim) { P.hx -= P.x - lim; P.x = lim; } }
+        Snd.play('land'); P.bits.dust(P.x, 0, 8, 0.2); if (P.buf > 0) jump();
+    }
+    function updatePlay() {
+        G.frames++; P.at++; P.intro++;
+        P.bits.update(); P.pops.forEach(p => { p.age++; }); P.pops = P.pops.filter(p => p.age < p.life);
+        if (P.shake > 0) P.shake--; if (P.stun > 0) P.stun--; if (P.hint > 0) P.hint--;
+        const inQ = P.state === 'quiz'; P.qs = clamp(P.qs + (inQ ? 0.07 : -0.09), 0, 1);
+        const e = P.qs * P.qs * (3 - 2 * P.qs); P.lift = Math.round(e * ((H - FLOOR + FEET) - UI.quizFeet(W, H)));
+        hero();
+        const f = foe(); let v = P.speed;
+        // 도둑은 이쪽으로 걸어온다. 장애물 바로 뒤에는 오지 않아서 넘고 나서 다시 뛸 자리가 있다
+        for (const o of P.objs) if (o.t === 'mob' && o.st === 'walk' && o.x - P.x < W && !inQ && !P.sw && P.state !== 'gag') { const gate = P.objs.some(b => b.t === 'ob' && b.x < o.x && o.x - b.x < 170); if (!gate) { const s = 0.62 * speedUp(P.n); o.x -= s; o.dist += s; } }
+        if (P.auto && P.intro > 60) { P.want = P.auto; P.auto = null; }
+        if (P.sw) { if (++P.sw.t >= 40) endSwap(); } else if (P.want !== null && P.state === 'run' && P.y >= 0 && P.vy === 0) startSwap(P.want);
+        P.hx += clamp(heroX() - P.hx, -1.2, 1.2);
+        if (inQ) { v = 0; quizTick(); }
+        else if (P.state === 'gag') v = gagTick();
+        else if (P.state === 'clear') { P.clear++; v = P.clear < 24 ? P.speed * (1 - P.clear / 24) : 0; if (P.clear === 24) { P.at = 0; P.act = 'cheer'; } if (P.clear % 6 === 0 && P.clear < 120) P.bits.confetti(W, 3); if (P.clear === 150) nextStage(); }
+        else if (P.stun > 0) v = 0;
+        else if (f) {
+            const d = f.x - P.x;
+            if (f.t === 'boss') { if (d <= 150) { if (P.y >= 0 && P.vy === 0) { v = 0; if (!P.sw) meet(f); } else f.x = P.x + v + 150; } }
+            else if (d < -4) { if (comesBack(f)) startGag(f); else { f.st = 'passed'; f.age = 0; G.dodged++; } Snd.play('pick'); pop('피했다!', 0, P.y - headTop() - 17, { dx: 0, c: Txt.ICE }); }
+            else if (d <= reach() && P.y > -LEAP) { v = 0; if (!P.sw) meet(f); }
+        } else if (P.x >= P.end && !P.sw) stageClear();
+        if (P.sw && P.sw.near) v = 0;
+        // 장애물은 막아설 뿐 다치지 않는다. 뛰어넘으면 +10
+        P.blocked = 0;
+        if (v > 0) {
+            const hw = half();
+            for (const o of P.objs) if (o.t === 'ob') { const lim = o.x - o.w / 2 - hw; if (P.x <= lim + 1 && P.x + v > lim && P.y > -o.h + 3) { v = Math.max(0, lim - P.x); P.blocked = 1; if (!o.bump) { o.bump = 1; P.bits.dust(P.x + hw, -4, 4, -1); Snd.play('hit'); if (P.n < 4) P.hint = Math.max(P.hint, 80); } } if (!o.done && P.x - hw > o.x + o.w / 2) { o.done = 1; G.score += 10; pop('+10', o.x, -o.h - 14, { c: Txt.ICE }); } }
+            P.x += v; P.dist += v; if (P.y === 0 && P.at % 9 === 0 && v > 1.5) P.bits.dust(P.x - 14, 0, 1);
         }
-        
-        document.getElementById('fullscreenBtn').textContent = 'EXIT';
-    } else {
-        if (document.exitFullscreen) {
-            document.exitFullscreen();
-        } else if (document.webkitExitFullscreen) {
-            document.webkitExitFullscreen();
-        } else if (document.mozCancelFullScreen) {
-            document.mozCancelFullScreen();
-        } else if (document.msExitFullscreen) {
-            document.msExitFullscreen();
+        P.v = v; if (!P.sw) P.comps.forEach(companion);
+        const top = P.y - headTop();
+        for (const o of P.objs) if (o.t === 'snack' && !o.got && Math.abs(o.x - P.x) < half() + 9 && o.y > top && o.y - 16 < P.y) { o.got = 1; G.snacks++; G.score += 5; Snd.play('pick'); P.bits.sparks(o.x, o.y - 8, 5, '#FFF0A8', 1.4); }
+        if (P.objs.length > 60 || P.at % 60 === 0) P.objs = P.objs.filter(o => o.x > P.x - W || o.t === 'boss');
+        for (const o of P.objs) if (o.st === 'passed') o.age++; else if (o.st === 'dead') { o.vy += 0.3; o.y += o.vy; o.x += 3.2; o.spin++; }
+    }
+
+    // ---------- 못 피했네! 장난꾸러기 도둑 ----------
+    // 스테이지마다 적어도 세 문제는 풀게 한다. 피하는 건 늘 성공하지만, 문제가 모자라면 도둑이 웃기게 되돌아온다
+    const NEED = 3;
+    function comesBack(f) {
+        const left = P.objs.filter(o => o.t === 'mob' && o.st === 'walk' && o !== f).length, need = NEED - P.met; P.tries++;
+        if (P.n === LAST || need <= 0) return false;
+        return left < need || (P.tries > 1 && Math.random() < need / (left + 1));
+    }
+    const LAUGH = { rocket: '방귀 로켓이라니! 이건 못 피하지!', cake: '케이크 앞에서는 발이 안 떨어져!', bell: '택배인 줄 알고 문을 열어 버렸네!', tickle: '간지러워서 한 발짝도 못 뛰겠어!', banana: '바나나 껍질은 아무도 못 피해!' };
+    function startGag(f) {
+        const all = [{ kiwi: 'tickle', house: 'bell' }[P.ride] || 'banana', 'rocket', 'cake'], fresh = all.filter(k => !P.gags.includes(k)), L = fresh.length ? fresh : all.filter(k => k !== P.gags[P.gags.length - 1]);
+        const k = L[Math.floor(Math.random() * L.length)]; P.gags.push(k); P.met++; P.state = 'gag'; f.st = 'gag'; f.bonus = 1; f.flip = false; f.age = 0; P.g = { k, f, go: 0, s: -1, end: 0, says: [] };
+    }
+    const baseY = x => { let y = 0; for (const o of P.objs) if (o.t === 'ob' && Math.abs(o.x - x) < o.w / 2 + 12) y = Math.min(y, -o.h); return y; };
+    const say = (who, text, life) => { P.g.says = P.g.says.filter(q => q.who !== who); P.g.says.push({ who, text, life, age: 0 }); };
+    // 돌려주는 값은 이번 프레임에 달릴 거리
+    function gagTick() {
+        const g = P.g, f = g.f, front = P.x + (P.ride ? 112 : 92), RUN = 20; let v = 0;
+        f.age++; f.flip = f.age > 10; g.says.forEach(q => { q.age++; }); g.says = g.says.filter(q => q.age < q.life);
+        // 1) 피한 척: 땅에 내려와서 조금 더 달린다. 바나나는 이때 머리 위로 날아온다
+        if (g.s < 0) {
+            if (P.y < 0 || P.vy < 0) return P.speed;
+            if (g.go === 0 && g.k === 'banana') { g.peel = { a: f.x, x: f.x, b: P.x + P.speed * RUN + 8, y: -20 }; Snd.play('pop'); }
+            if (++g.go <= RUN && !(P.blocked && g.go > 2)) { if (g.peel) { const u = g.go / RUN, p = g.peel; p.x = lerp(p.a, p.b, u); p.y = -24 * (1 - u) - Math.sin(u * Math.PI) * 92; } return P.speed; }
+            if (g.peel) g.peel.y = 0; g.s = 0; g.x0 = f.x; P.act = 'idle'; P.at = 0;
         }
-        
-        document.getElementById('fullscreenBtn').textContent = 'FULL';
-    }
-}
-
-// iOS 풀스크린 가이드 표시
-function showIOSFullscreenGuide() {
-    const guideDiv = document.createElement('div');
-    guideDiv.style.cssText = `
-        position: fixed;
-        top: 50%;
-        left: 50%;
-        transform: translate(-50%, -50%);
-        background: linear-gradient(135deg, #FF69B4, #FFB6C1);
-        color: white;
-        padding: 30px;
-        border: 3px solid #FFF;
-        border-radius: 20px;
-        font-size: 16px;
-        z-index: 10000;
-        font-family: 'Jua', sans-serif;
-        text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
-        box-shadow: 0 5px 20px rgba(0,0,0,0.5);
-        text-align: center;
-        line-height: 1.8;
-        max-width: 90vw;
-    `;
-    
-    guideDiv.innerHTML = `
-        <div style="font-size: 24px; margin-bottom: 20px;">🍎 아이폰 사용자님께 🍎</div>
-        <div style="margin-bottom: 20px;">
-            전체화면으로 플레이하시려면:<br><br>
-            1. Safari 하단의 <span style="background: rgba(0,0,0,0.3); padding: 2px 8px; border-radius: 10px;">공유 버튼</span>을 누르세요<br>
-            2. <span style="background: rgba(0,0,0,0.3); padding: 2px 8px; border-radius: 10px;">"홈 화면에 추가"</span>를 선택하세요<br>
-            3. 홈 화면에서 앱처럼 실행하세요!
-        </div>
-        <button onclick="this.parentElement.remove()" style="
-            background: linear-gradient(135deg, #32CD32, #90EE90);
-            border: 3px solid #FFF;
-            color: white;
-            padding: 15px 30px;
-            font-size: 18px;
-            font-weight: bold;
-            cursor: pointer;
-            font-family: 'Jua', sans-serif;
-            border-radius: 25px;
-            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
-            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
-        ">확인</button>
-    `;
-    
-    document.body.appendChild(guideDiv);
-    
-    // 5초 후 자동으로 사라짐
-    setTimeout(() => {
-        if (guideDiv.parentElement) {
-            guideDiv.remove();
-        }
-    }, 5000);
-}
-
-// iOS 체크 함수 추가
-function checkIOSFullscreen() {
-    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
-    const isStandalone = window.navigator.standalone === true;
-    
-    if (isIOS && !isStandalone) {
-        // 풀스크린 버튼 텍스트 변경
-        const fullscreenBtn = document.getElementById('fullscreenBtn');
-        if (fullscreenBtn) {
-            fullscreenBtn.textContent = '🏠추가';
-        }
-    }
-}
-
-// 게임 시작 시 iOS 체크 추가
-window.addEventListener('load', checkIOSFullscreen);
-
-// 게임 초기화
-function initGame() {
-    gameState.running = true;
-    gameState.score = 0;
-    gameState.stage = 1;
-    gameState.distance = 0;
-    gameState.speed = 4;
-    gameState.questionActive = false;
-    gameState.isMoving = true;
-    gameState.cameraX = 0;
-
-    document.getElementById('questionPanel').style.display = 'none';
-    
-    // 선택된 캐릭터로 플레이어 초기화
-    player.sprite = gameState.selectedCharacter;
-    player.x = 100;
-    player.worldX = 100;
-    player.y = GROUND_Y;
-    player.hp = 100;
-    player.velocityY = 0;
-    player.velocityX = 0;
-    player.onGround = true;
-    player.isJumping = false;
-    
-    // 파티클 초기화
-    if (typeof clearParticles === 'function') {
-        clearParticles();
-    }
-    
-    // 탑승 시스템 초기화
-    if (typeof initMountSystem === 'function') {
-        initMountSystem();
-    }
-    
-    generateLevel();
-    gameLoop();
-    updateUI();
-}
-
-// 레벨 생성
-function generateLevel() {
-    obstacles = [];
-    enemies = [];
-
-    // 장애물 배치 (더 많이, 더 전략적으로)
-    const obstacleSpacing = 200 + Math.random() * 150;
-    for (let i = 0; i < 12; i++) {
-        const types = ['rock', 'spike', 'pipe'];
-        const type = types[Math.floor(Math.random() * types.length)];
-        
-        obstacles.push({
-            x: 600 + i * obstacleSpacing,
-            y: GROUND_Y,
-            width: 16 * PIXEL_SCALE,
-            height: 16 * PIXEL_SCALE,
-            type: type,
-            passed: false
-        });
-    }
-
-    // 몬스터 배치 (무한 생성)
-    generateMoreEnemies();
-}
-
-// 몬스터 무한 생성 함수 추가
-function generateMoreEnemies() {
-    const currentMaxX = Math.max(...enemies.map(e => e.x), player.worldX);
-    const startX = Math.max(currentMaxX + 300, player.worldX + 800);
-    
-    // 새로운 몬스터들 추가
-    for (let i = 0; i < 5; i++) {
-        const baseSpeed = 1.5 + (gameState.stage - 1) * 0.5;
-        const direction = Math.random() > 0.5 ? 1 : -1;
-        
-        enemies.push({
-            x: startX + i * 400 + Math.random() * 200,
-            y: GROUND_Y,
-            width: 16 * PIXEL_SCALE,
-            height: 16 * PIXEL_SCALE,
-            hp: 1,
-            maxHp: 1,
-            type: Math.random() > 0.5 ? 'slime' : 'goblin',
-            alive: true,
-            animFrame: 0,
-            velocityY: 0,
-            velocityX: 0,
-            isMoving: true,
-            walkSpeed: baseSpeed,
-            direction: direction,
-            isJumping: false,
-            onGround: true,
-            jumpCooldown: 0,
-            patrolStart: startX + i * 400,
-            patrolRange: 150
-        });
-    }
-
-    // 가끔 보스도 추가
-    if (Math.random() < 0.3) {
-        const bossX = startX + 1000;
-        enemies.push({
-            x: bossX,
-            y: GROUND_Y,
-            width: 16 * PIXEL_SCALE,
-            height: 16 * PIXEL_SCALE,
-            hp: 1, // 보스는 한 번의 문제로 처치
-            maxHp: 1,
-            type: 'boss',
-            alive: true,
-            animFrame: 0,
-            velocityY: 0,
-            velocityX: 0,
-            isJumping: false,
-            onGround: true,
-            jumpCooldown: 0,
-            isMoving: true,
-            walkSpeed: 1 + gameState.stage * 0.3,
-            direction: -1,
-            patrolStart: bossX,
-            patrolRange: 200,
-            aggroRange: 300,
-            isAggro: false
-        });
-    }
-}
-
-// 메인 게임 루프
-function gameLoop() {
-    if (!gameState.running) return;
-
-    update();
-    render();
-    requestAnimationFrame(gameLoop);
-}
-
-// 게임 업데이트
-function update() {
-    // 화면이 움직일 때만 거리와 배경 업데이트
-    if (gameState.isMoving && !gameState.questionActive) {
-        gameState.distance += gameState.speed;
-        gameState.backgroundOffset += gameState.speed * 0.5; // 양수로 증가
-        gameState.cameraX += gameState.speed;
-        
-        // 플레이어도 자동으로 앞으로 이동
-        player.worldX += gameState.speed;
-    }
-
-    // 화면 흔들림 효과 업데이트
-    if (gameState.shakeTimer > 0) {
-        gameState.shakeTimer--;
-        gameState.screenShake = Math.sin(gameState.shakeTimer * 0.5) * (gameState.shakeTimer / 10);
-    } else {
-        gameState.screenShake = 0;
-    }
-
-    // 플레이어 물리 업데이트
-    updatePlayerPhysics();
-    
-    // 몬스터 물리 업데이트
-    updateEnemyPhysics();
-    
-    // 탑승 시스템 업데이트
-    if (typeof updateMountSystem === 'function') {
-        updateMountSystem();
-        updateMountButton();
-    }
-    
-    checkCollisions();
-    updateAnimations();
-    
-    // 파티클 업데이트 (파티클 시스템이 로드되었을 때만)
-    if (typeof updateParticles === 'function') {
-        updateParticles();
-    }
-
-    // 죽은 적들 정리 (화면 뒤로 많이 간 적들도 정리)
-    enemies = enemies.filter(enemy => 
-        enemy.alive && (enemy.x > gameState.cameraX - 500)
-    );
-
-    // 새로운 몬스터 생성 (앞쪽에 몬스터가 부족하면)
-    const aheadEnemies = enemies.filter(enemy => 
-        enemy.x > player.worldX && enemy.x < player.worldX + 2000
-    );
-    
-    if (aheadEnemies.length < 3) {
-        generateMoreEnemies();
-    }
-    
-    // 거리 기반 스테이지 업그레이드
-    if (gameState.distance > gameState.stage * 3000) {
-        // 20스테이지에서 엔딩
-        if (gameState.stage >= 20) {
-            showEnding();
-            return;
-        }
-        nextStage();
-    }
-}
-
-// 플레이어 물리 업데이트
-function updatePlayerPhysics() {
-    // 중력 적용
-    if (!player.onGround) {
-        player.velocityY += GRAVITY;
-    }
-    
-    // Y축 이동
-    player.y += player.velocityY;
-    
-    // X축 이동 (점프나 조작 시)
-    if (player.velocityX !== 0) {
-        player.worldX += player.velocityX;
-        // 마찰력 적용 (점프 중에는 덜 적용)
-        const friction = player.isJumping ? 0.98 : 0.92;
-        player.velocityX *= friction;
-        if (Math.abs(player.velocityX) < 0.1) {
-            player.velocityX = 0;
-        }
-    }
-    
-    // 바닥 충돌 체크
-    if (player.y >= GROUND_Y) {
-        player.y = GROUND_Y;
-        player.velocityY = 0;
-        player.onGround = true;
-        player.isJumping = false;
-        
-        // 착지 시 파티클 효과
-        if (player.velocityX > 2 && typeof createParticles === 'function') {
-            createParticles(player.x, player.y, 'hint');
-        }
-    }
-    
-    // 화면의 1/4 지점에 고정된 위치 설정 (더 뒤로 이동)
-    const targetScreenX = canvas.width / 4;
-    player.x = targetScreenX;
-    
-    // 카메라를 플레이어의 월드 위치에 맞춰 조정 (플레이어는 계속 오른쪽으로 진행)
-    gameState.cameraX = player.worldX - targetScreenX;
-}
-
-// 몬스터 물리 처리 (대폭 개선)
-function updateEnemyPhysics() {
-    enemies.forEach(enemy => {
-        if (!enemy.alive) return;
-        
-        const enemyScreenX = enemy.x - gameState.cameraX;
-        
-        // 화면 범위 내에서만 활동
-        if (enemyScreenX > -200 && enemyScreenX < canvas.width + 200) {
-            
-            // 보스의 경우 플레이어 추적
-            if (enemy.type === 'boss') {
-                const distanceToPlayer = Math.abs(enemy.x - player.worldX);
-                
-                if (distanceToPlayer < enemy.aggroRange) {
-                    enemy.isAggro = true;
-                    // 플레이어 방향으로 이동
-                    if (enemy.x > player.worldX) {
-                        enemy.direction = -1;
-                    } else {
-                        enemy.direction = 1;
-                    }
-                    enemy.walkSpeed = 2 + gameState.stage * 0.3;
-                } else {
-                    enemy.isAggro = false;
-                    enemy.walkSpeed = 1 + gameState.stage * 0.2;
-                }
+        // 2) 도둑의 장난
+        const s = ++g.s, at = n => s === n, act = (a, k = 0) => { P.act = a; P.at = k; };
+        const dash = (a, b) => { if (s < a || s > b) return; const u = (s - a) / (b - a), x = lerp(g.x0, front, u); f.dist += Math.abs(x - f.x); f.run = s < b; f.x = x; f.y = lerp(0, baseY(front), clamp(u * 4 - 3, 0, 1)); if (s % 6 === 0) P.bits.dust(f.x - 12, 0, 1); if (s === b) { f.home = 1; } };
+        if (g.k === 'rocket') {
+            if (at(1)) say(f, '어딜 그냥 가~!', 34); f.jit = s > 8 && s < 38;
+            if (at(38)) { Snd.play('fart'); pop('뿌웅~!', f.x, -52, { big: UI.logo('뿌웅~!', { up: 1, hex: '#FFC83A', side: '#8A4A12' }), life: 58 }); P.shake = 8; act('hurt'); }
+            if (s >= 38 && s <= 78) {
+                const u = (s - 38) / 40; f.x = lerp(g.x0, front, u); f.y = lerp(0, baseY(front), u) - Math.sin(u * Math.PI) * (P.ride === 'house' ? 116 : P.ride ? 92 : 80); f.mood = 'happy';
+                if (s % 2 === 0) P.bits.add({ k: 'dust', x: f.x - 16, y: f.y - 14, vx: -0.9 - Math.random() * 0.8, vy: 0.2 + Math.random() * 0.5, life: 30, r: 2.4 + Math.random() * 2, hex: s % 4 ? '#C8F06A' : '#F2E88A' });
+                if (at(78)) { f.home = 1; P.shake = 10; Snd.play('land'); P.bits.dust(f.x, f.y, 9, 0.3); say(f, '짠! 방귀 로켓이지롱~', 54); }
             }
-            
-            // 일반 몬스터 패트롤 움직임
-            if (enemy.isMoving && !gameState.questionActive) {
-                enemy.x += enemy.walkSpeed * enemy.direction;
-                
-                // 패트롤 범위 체크
-                if (enemy.patrolStart && enemy.patrolRange) {
-                    if (enemy.x <= enemy.patrolStart - enemy.patrolRange || 
-                        enemy.x >= enemy.patrolStart + enemy.patrolRange) {
-                        enemy.direction *= -1; // 방향 반전
-                    }
-                }
-                
-                // 랜덤 점프 (20% 확률)
-                if (Math.random() < 0.005 && enemy.onGround && enemy.jumpCooldown <= 0) {
-                    enemy.velocityY = JUMP_POWER * 0.7;
-                    enemy.isJumping = true;
-                    enemy.onGround = false;
-                    enemy.jumpCooldown = 90 + Math.random() * 60;
-                }
-            }
-        }
-        
-        // 점프 쿨다운 감소
-        if (enemy.jumpCooldown > 0) {
-            enemy.jumpCooldown--;
-        }
-        
-        // 몬스터 중력 적용
-        if (!enemy.onGround) {
-            enemy.velocityY += GRAVITY;
-            enemy.y += enemy.velocityY;
-            
-            // 바닥 충돌
-            if (enemy.y >= GROUND_Y) {
-                enemy.y = GROUND_Y;
-                enemy.velocityY = 0;
-                enemy.onGround = true;
-                enemy.isJumping = false;
-            }
-        }
-    });
-}
-
-// 충돌 체크 (개선된 버전)
-function checkCollisions() {
-    // 장애물과의 충돌
-    obstacles.forEach(obstacle => {
-        const obstacleScreenX = obstacle.x - gameState.cameraX;
-        
-        // 화면에 있는 장애물만 체크
-        if (obstacleScreenX > -100 && obstacleScreenX < canvas.width + 100) {
-            
-            // 플레이어 월드 좌표로 충돌 체크
-            if (checkBoxCollision(
-                {x: player.worldX, y: player.y, width: player.width, height: player.height},
-                {x: obstacle.x, y: obstacle.y, width: obstacle.width, height: obstacle.height}
-            )) {
-                // spike는 데미지를 입힘
-                if (obstacle.type === 'spike' && !obstacle.passed) {
-                    obstacle.passed = true;
-                    if (typeof createParticles === 'function') {
-                        createParticles(player.x, player.y, 'hint'); // hurt → hint로 변경
-                    }
-                    
-                    // 통과 보너스 점수 (데미지 제거)
-                    gameState.score += 5;
-                    updateUI();
-                }
-                // 다른 장애물은 점프 중이 아닐 때만 막힘
-                else if (obstacle.type !== 'spike' && player.onGround) {
-                    // 장애물 앞에서 멈춤 (바닥에 있을 때만)
-                    player.worldX = obstacle.x - player.width - 5;
-                    player.velocityX = 0;
-                    
-                    // 화면 이동 정지
-                    gameState.isMoving = false;
-                    
-                    // 약간의 충돌 효과
-                    gameState.shakeTimer = 10;
-                    
-                    // 점프로만 넘어갈 수 있도록 힌트
-                    if (Math.random() < 0.01 && typeof createParticles === 'function') { // 가끔 힌트 표시
-                        createParticles(player.x, player.y - 30, 'hint');
-                    }
-                }
-            } else {
-                // 장애물을 넘어갔으면 다시 이동 시작
-                if (player.worldX > obstacle.x + obstacle.width && !obstacle.passed) {
-                    obstacle.passed = true;
-                    gameState.isMoving = true;
-                    gameState.score += 10; // 장애물 통과 보너스
-                    if (typeof createParticles === 'function') {
-                        createParticles(player.x, player.y - 20, 'hint'); // 성공 파티클
-                    }
-                    updateUI();
-                }
-            }
-        }
-    });
-    
-    // 적과의 충돌
-    enemies.forEach(enemy => {
-        if (!enemy.alive) return;
-        
-        const enemyScreenX = enemy.x - gameState.cameraX;
-        
-        if (enemyScreenX > -100 && enemyScreenX < canvas.width + 100) {
-            if (checkBoxCollision(
-                {x: player.worldX, y: player.y, width: player.width, height: player.height},
-                {x: enemy.x, y: enemy.y, width: enemy.width, height: enemy.height}
-            )) {
-                // 문제 출제
-                if (!gameState.questionActive) {
-                    gameState.questionActive = true;
-                    gameState.currentEnemy = enemy;
-                    gameState.isMoving = false; // 전투 중에는 화면 정지
-                    generateQuestion();
-                    updateQuestionPanel();
-                    document.getElementById('questionPanel').style.display = 'block';
-                    
-                    // 입력창 초기화 및 모바일 키보드 완전 차단
-                    const answerInput = document.getElementById('answerInput');
-                    answerInput.value = '';
-                    answerInput.blur(); // 포커스 제거로 모바일 키보드 방지
-                    
-                    // 추가 보안 조치
-                    answerInput.setAttribute('readonly', 'readonly');
-                    answerInput.setAttribute('inputmode', 'none');
-                    
-                    // 모든 포커스 제거
-                    document.activeElement.blur();
-                }
-            }
-        }
-    });
-}
-
-// 박스 충돌 체크
-function checkBoxCollision(box1, box2) {
-    return box1.x < box2.x + box2.width &&
-           box1.x + box1.width > box2.x &&
-           box1.y < box2.y + box2.height &&
-           box1.y + box1.height > box2.y;
-}
-
-// 애니메이션 업데이트
-function updateAnimations() {
-    // 플레이어 애니메이션 (걷기 애니메이션 추가)
-    player.animTimer++;
-    if (player.animTimer >= 15) { // 걷기 애니메이션 속도 조절
-        player.animFrame = (player.animFrame + 1) % 3; // 0, 1, 2로 순환
-        player.animTimer = 0;
-    }
-    
-    // 적 애니메이션
-    enemies.forEach(enemy => {
-        if (enemy.alive) {
-            enemy.animFrame = (enemy.animFrame + 1) % 2;
-        }
-    });
-}
-
-// UI 업데이트
-function updateUI() {
-    document.getElementById('score').textContent = gameState.score;
-    document.getElementById('stageText').textContent = gameState.stage;
-    document.getElementById('hp').textContent = Math.max(0, player.hp);
-}
-
-// 렌더링 (카메라 시스템 적용)
-function render() {
-    // 화면 흔들림 효과 적용
-    ctx.save();
-    if (gameState.screenShake !== 0) {
-        ctx.translate(
-            Math.random() * gameState.screenShake - gameState.screenShake / 2,
-            Math.random() * gameState.screenShake - gameState.screenShake / 2
-        );
-    }
-    
-    // 화면 지우기
-    ctx.fillStyle = '#5C94FC';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    
-    // 배경 그리기 (background.js 함수 사용)
-    if (typeof drawBackground === 'function') {
-        drawBackground(ctx, canvas, gameState);
-    }
-    
-    // 바닥 그리기
-    ctx.fillStyle = '#228B22';
-    ctx.fillRect(0, GROUND_Y + 16 * PIXEL_SCALE, canvas.width, canvas.height);
-    
-    // 탑승 가능한 캐릭터들 그리기
-    if (typeof renderMounts === 'function') {
-        renderMounts(ctx);
-    }
-    
-    // 장애물 그리기 (카메라 오프셋 적용)
-    obstacles.forEach(obstacle => {
-        const screenX = obstacle.x - gameState.cameraX;
-        if (screenX > -100 && screenX < canvas.width + 100) {
-            const data = pixelData[obstacle.type];
-            drawPixelSprite(data.sprite, data.colorMap, screenX, obstacle.y - obstacle.height);
-            
-            // 장애물이 멈춘 이유라면 점프 힌트 표시
-            if (!gameState.isMoving && Math.abs(player.worldX - obstacle.x) < 100) {
-                ctx.fillStyle = 'rgba(255, 255, 0, 0.5)';
-                ctx.fillRect(screenX, obstacle.y - obstacle.height - 10, obstacle.width, 5);
-            }
-        }
-    });
-    
-    // 적 그리기 (카메라 오프셋 적용)
-    enemies.forEach(enemy => {
-        if (!enemy.alive) return;
-        const screenX = enemy.x - gameState.cameraX;
-        if (screenX > -100 && screenX < canvas.width + 100) {
-            const data = pixelData[enemy.type];
-            drawPixelSprite(data.idle, data.colorMap, screenX, enemy.y - enemy.height);
-            
-            // 보스 어그로 상태 표시
-            if (enemy.type === 'boss' && enemy.isAggro) {
-                ctx.fillStyle = 'red';
-                ctx.fillRect(screenX, enemy.y - enemy.height - 15, enemy.width, 3);
-            }
-        }
-    });
-    
-    // 플레이어 그리기 (탑승 상태 체크)
-    if (!mountState || !mountState.isMounted) {
-        // 일반 플레이어 그리기
-        const playerData = pixelData[player.sprite];  // ✅ 선택된 캐릭터 사용
-        let sprite;
-        
-        // 애니메이션 상태에 따른 스프라이트 선택
-        if (player.isJumping) {
-            sprite = playerData.jump;  // ✅ playerData 사용
-        } else if (gameState.isMoving && !gameState.questionActive) {
-            if (playerData.walking1 && playerData.walking2) {
-                if (player.animFrame === 1) {
-                    sprite = playerData.walking1;
-                } else if (player.animFrame === 2) {
-                    sprite = playerData.walking2;
-                } else {
-                    sprite = playerData.idle;
-                }
-            } else {
-                sprite = playerData.idle; // walking 스프라이트가 없으면 idle 사용
-            }
+            g.end = 126;
+        } else if (g.k === 'cake') {
+            if (at(1)) say(f, '잠깐! 이거 먹을래?', 44);
+            if (at(30)) { Snd.play('pop'); P.treat = { x: f.x, y: -30 }; }
+            if (s >= 30 && s <= 60) { const u = (s - 30) / 30; P.treat.x = lerp(g.x0, front - 36, u); P.treat.y = lerp(-20, baseY(front - 36), u) - Math.sin(u * Math.PI) * (P.ride === 'house' ? 110 : 84); if (at(60)) { Snd.play('pick'); P.bits.sparks(P.treat.x, P.treat.y - 14, 9, '#FFF0A8', 1.8); } }
+            if (at(64)) { act('cheer'); say('cream', '앗, 케이크다!', 46); }
+            dash(70, 106); if (at(108)) { act('idle'); say(f, '문제 풀면 네 거야!', 48); } g.end = 154;
+        } else if (g.k === 'bell') {
+            if (s < 14) { f.x = lerp(g.x0, P.x - 54, s / 14); f.dist += 2; f.run = 1; } else if (at(14)) { f.run = 0; g.x0 = f.x; }
+            if (at(16)) { Snd.play('bell'); say(f, '띵동~ 택배 왔어요!', 46); P.bits.sparks(P.x - 22, -34, 5, '#FFF0A8', 1.2); }
+            if (at(48)) { act('hurt'); say('mount', '네~ 나가요!', 44); } if (s > 48 && s < 104) P.at = 0;                      // 문을 활짝 연 채로
+            dash(66, 104); if (at(106)) { act('idle'); Snd.play('pop'); say(f, '수학 문제 배달이요!', 48); } g.end = 152;
+        } else if (g.k === 'tickle') {
+            if (s < 14) { f.x = lerp(g.x0, P.x - 46, s / 14); f.dist += 2; f.run = 1; } else if (at(14)) { f.run = 0; g.x0 = f.x; }
+            if (at(14)) say(f, '간질간질~', 56); f.jit = s > 14 && s < 72;
+            if (at(20)) act('cheer'); if (at(26)) say('mount', '라룩룩룩! 간지러워!', 46); if (s > 16 && s < 72 && s % 13 === 0) { Snd.play('giggle'); P.bits.sparks(P.x - 34, -20, 2, '#FFB0D0', 1); }
+            dash(76, 112); if (at(114)) { act('idle'); say(f, '간지럼 작전 성공!', 46); } g.end = 158;
         } else {
-            sprite = playerData.idle;
+            if (at(1)) { Snd.play('slip'); act('hurt'); say('cream', '어어어~ 미끌미끌!', 50); }
+            if (s < 50) { v = 3 * (1 - s / 50); if (s % 5 === 0) P.bits.dust(P.x - 8, 0, 1); g.peel.x += v; if (P.act === 'hurt') P.at = 9 + (s >> 3 & 1) * 5; }
+            dash(18, 66); if (at(68)) { act('idle'); say(f, '잡았다! 아니… 잡아 줬다!', 54); } g.end = 120;
         }
-        
-        // 일반적인 방법으로 그리기 (뒤집기 없이)
-        drawPixelSprite(sprite, playerData.colorMap, player.x, player.y - player.height);
+        if (f.home) { f.x = front + v; f.flip = false; f.run = 0; }
+        // 3) 다 같이 웃고 보너스 문제로
+        if (s === g.end) { act('cheer'); f.mood = 'happy'; g.line = LAUGH[g.k]; g.says = []; Snd.play('laugh'); pop('하하하!', 0, -headTop() - 7, { dx: 0, c: Txt.GOLD, life: 62 }); }
+        if (s === g.end + 18) pop('헤헤헤!', f.x, f.y - 62, { c: Txt.ICE, life: 46 });
+        if (s >= g.end + 70) { P.state = 'quiz'; P.g = null; f.mood = null; ask(f); return 0; }
+        return v;
     }
-    // 탑승 중인 플레이어는 renderMounts에서 처리됨
-            
-    // 파티클 렌더링 (particles.js 함수 사용)
-    if (typeof renderParticles === 'function') {
-        renderParticles(ctx);
+    // ---------- 수학 문제 ----------
+    function meet(f) {
+        P.act = 'idle'; P.at = 0;
+        if (f.t === 'boss' && !f.met) { f.met = true; return go(() => { const keep = P; playScene(Scenes.bossIntro, () => { P = keep; mode = 'play'; fadeA = 1; fadeTo = 0; P.state = 'quiz'; ask(f); }, P.ride); }); }
+        // 부딪히면 도둑이 폴짝 물러나 마주 선다
+        if (f.t === 'mob') { P.met++; f.back = { a: f.x, b: P.x + (P.ride ? 112 : 92), t: 0 }; Snd.play('hit'); P.shake = 8; P.bits.sparks((P.x + f.x) / 2 + 6, -24, 9, '#FFF0A8', 2); }
+        P.state = 'quiz'; ask(f);
     }
-    
-    // 게임 상태 표시
-    if (!gameState.isMoving && !gameState.questionActive) {
-        ctx.fillStyle = 'rgba(255, 255, 0, 0.8)';
-        ctx.font = 'bold 18px Jua';
-        ctx.textAlign = 'center';
-        ctx.strokeStyle = '#000';
-        ctx.lineWidth = 2;
-        ctx.strokeText('점프로 장애물을 뛰어넘으세요!', canvas.width / 2, 50);
-        ctx.fillText('점프로 장애물을 뛰어넘으세요!', canvas.width / 2, 50);
+    const SIGN = { '+': '더하기', '-': '빼기', '×': '곱하기', '÷': '나누기' };
+    function ask(f) {
+        // 대마왕은 언제나 8단과 9단. 그 밖에는 고른 내용에서 내고, 틀렸던 문제를 섞어 다시 낸다
+        const boss = f.t === 'boss', last = P.q ? P.q.key : '', pool = G.wrong.filter(w => w.key !== last && (!boss || w.boss)), review = pool.length > 0 && Math.random() < reviewRate(P.n);
+        const m = review ? pool[Math.floor(Math.random() * pool.length)] : { ...Quiz.make(G.study, boss, last), boss };
+        P.q = { ...m, info: m, f, typed: '', state: 'ask', t: 0, review, name: boss ? '숫자 대마왕' : (SIGN[f.ch] || f.ch) + ' 도둑', hp: f.hp, maxHp: f.max, bonus: f.bonus }; P.act = 'idle'; bakeMagic();
     }
-    
-    // 화면 흔들림 효과 복원
-    ctx.restore();
-}
-
-// 메뉴 표시
-function showMenu() {
-    gameState.running = false;
-    document.getElementById('characterSelectMenu').style.display = 'flex';
-    document.getElementById('mathSelectMenu').style.display = 'none';
-    document.getElementById('ui').style.display = 'none';
-    document.getElementById('questionPanel').style.display = 'none';
-}
-
-// 새로운 화면 전환 함수들 추가
-function showMathSelectMenu() {
-    document.getElementById('characterSelectMenu').style.display = 'none';
-    document.getElementById('mathSelectMenu').style.display = 'flex';
-    updateSelectedCharacterDisplay();
-    
-    // 지율이를 선택했을 때만 탑승 옵션 표시
-    let mountOption = document.getElementById('mountOption');
-    
-    // 기존 요소가 있으면 제거
-    if (mountOption) {
-        mountOption.remove();
-    }
-    
-    if (gameState.selectedCharacter === 'jiyul') {
-        // 탑승 옵션 UI 생성
-        const mathMenu = document.getElementById('mathSelectMenu');
-        const menuContent = mathMenu.querySelector('.menu-content');
-        
-        const mountDiv = document.createElement('div');
-        mountDiv.id = 'mountOption';
-        mountDiv.className = 'menu-card';
-        mountDiv.innerHTML = `
-            <h3 class="card-title">🦆 탑승 모드 🐴</h3>
-            <div style="
-                background: linear-gradient(135deg, #FFD700, #FFA500);
-                border: 3px solid #FFF;
-                border-radius: 20px;
-                padding: 20px;
-                text-align: center;
-                box-shadow: 0 5px 15px rgba(0,0,0,0.3);
-            ">
-                <label style="display: flex; align-items: center; justify-content: center; cursor: pointer;">
-                    <input type="checkbox" id="mountCheckbox" style="
-                        width: 20px;
-                        height: 20px;
-                        margin-right: 10px;
-                        cursor: pointer;
-                    ">
-                    <span style="color: white; font-size: 18px; text-shadow: 2px 2px 4px rgba(0,0,0,0.3);">
-                        키위와 화이트하우스를 타고 모험하기!
-                    </span>
-                </label>
-                <p style="color: #FFF; font-size: 14px; margin-top: 10px; opacity: 0.9;">
-                    게임 중 탑승 가능한 친구들을 만나면 타고 갈 수 있어요!
-                </p>
-            </div>
-        `;
-        
-        // 선택된 내용 표시 div 앞에 삽입
-        const selectionSummary = menuContent.querySelector('.selection-summary');
-        if (selectionSummary) {
-            menuContent.insertBefore(mountDiv, selectionSummary);
-        } else {
-            // selection-summary가 없으면 버튼 그룹 앞에 삽입
-            const buttonGroup = menuContent.querySelector('.button-group');
-            menuContent.insertBefore(mountDiv, buttonGroup);
-        }
-        
-        // 체크박스 이벤트 리스너 추가
-        const checkbox = document.getElementById('mountCheckbox');
-        if (checkbox) {
-            checkbox.addEventListener('change', function(e) {
-                gameState.mountEnabled = e.target.checked;
-                console.log('탑승 모드:', gameState.mountEnabled ? '활성화' : '비활성화');
-            });
-        }
-    }
-}
-
-function showCharacterSelectMenu() {
-    document.getElementById('mathSelectMenu').style.display = 'none';
-    document.getElementById('characterSelectMenu').style.display = 'flex';
-}
-
-function updateSelectedCharacterDisplay() {
-    const selectedCharacterPixel = document.getElementById('selectedCharacterPixel');
-    const selectedCharacterName = document.getElementById('selectedCharacterName');
-    
-    if (selectedCharacterPixel && characterPixelData[gameState.selectedCharacter]) {
-        const ctx = selectedCharacterPixel.getContext('2d');
-        drawCharacterPixelSprite(
-            ctx, 
-            characterPixelData[gameState.selectedCharacter].idle, 
-            characterPixelData[gameState.selectedCharacter].colorMap, 
-            4  // 더 큰 스케일로 표시
-        );
-    }
-    
-    if (selectedCharacterName) {
-        const characterNames = {
-            'jiyul': '지율이',
-            'kiwi': '키위',
-            'whitehouse': '화이트하우스'
-        };
-        selectedCharacterName.textContent = characterNames[gameState.selectedCharacter] || '지율이';
-    }
-}
-
-// 도움말 표시
-function showHelp() {
-    alert('🌸 지율이의 픽셀 수학 게임 도움말 🌸\n\n' +
-          '1. 구구단이나 연산을 선택하고 시작하세요!\n' +
-          '2. 점프 버튼으로 장애물을 뛰어넘으세요!\n' +
-          '3. 장애물에 막히면 화면이 멈춰요!\n' +
-          '4. 움직이는 몬스터를 만나면 수학 문제를 풀어요!\n' +
-          '5. 정답을 맞추면 몬스터를 물리칠 수 있어요!\n\n' +
-          '💕 지율이 화이팅! 💕');
-}
-
-// 게임 오버
-function gameOver() {
-    gameState.running = false;
-    alert(`게임 오버! 😢\n최종 점수: ${gameState.score}점\n다시 도전해보세요!`);
-    showMenu();
-}
-
-// 다음 스테이지
-function nextStage() {
-    // 20스테이지 클리어 시 엔딩
-    if (gameState.stage >= 20) {
-        showEnding();
-        return;
-    }
-    
-    gameState.stage++;
-    gameState.speed += 0.5;
-    alert(`🎉 스테이지 ${gameState.stage - 1} 클리어! 🎉\n스테이지 ${gameState.stage}로 이동합니다!`);
-    
-    // 새로운 몬스터들 추가 (기존 몬스터는 유지)
-    generateMoreEnemies();
-}
-
-// 점프 함수 (개선된 버전)
-function jump() {
-    // 탑승 중이면 특별 점프
-    if (mountState && mountState.isMounted) {
-        if (typeof mountJump === 'function') {
-            mountJump();
-        }
-        return;
-    }
-    
-    // 일반 점프
-    if (player.onGround && !gameState.questionActive) {
-        const jumpPower = getJumpPower(); // 디바이스별 점프 파워 사용
-        player.velocityY = jumpPower;
-        
-        // 모바일에서는 전진 속도도 조정
-        const forwardSpeed = isMobileDevice() ? JUMP_FORWARD_SPEED * 1.2 : JUMP_FORWARD_SPEED * 1.5;
-        player.velocityX = forwardSpeed;
-        
-        player.isJumping = true;
-        player.onGround = false;
-        
-        // 점프 시 화면 이동 강제 재개
-        gameState.isMoving = true;
-        
-        // 점프 효과음 대신 파티클
-        if (typeof createParticles === 'function') {
-            createParticles(player.x, player.y, 'hint');
-        }
-        
-        // 점수 보너스 (점프 성공)
-        gameState.score += 1;
-        updateUI();
-    }
-}
-
-// 초기 캔버스 설정
-resizeCanvas();
-
-// 이벤트 리스너 설정
-window.addEventListener('resize', resizeCanvas);
-window.addEventListener('orientationchange', () => {
-    setTimeout(resizeCanvas, 100);
-});
-document.addEventListener('fullscreenchange', () => {
-    setTimeout(resizeCanvas, 100);
-});
-
-// ========== 이벤트 리스너 설정 ==========
-// DOM이 완전히 로드된 후 한 번만 실행
-if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', setupEventListeners);
-} else {
-    setupEventListeners();
-}
-
-function setupEventListeners() {
-    console.log('이벤트 리스너 설정 시작');
-    
-    // 이미 설정되었는지 확인
-    if (window.eventListenersSetup) {
-        console.log('이벤트 리스너가 이미 설정되어 있음');
-        return;
-    }
-    window.eventListenersSetup = true;
-    
-    // 모바일 키보드 전역 방지
-    document.addEventListener('touchstart', function(e) {
-        if (e.target.id === 'answerInput') {
-            e.preventDefault();
-            e.stopPropagation();
-            document.activeElement.blur();
-        }
-    }, { passive: false });
-    
-    // 구구단 버튼들 - 이벤트 위임 방식 사용
-    const danGrid = document.getElementById('danGrid');
-    if (danGrid) {
-        danGrid.addEventListener('click', function(e) {
-            const button = e.target.closest('.dan-btn');
-            if (button) {
-                e.preventDefault();
-                e.stopPropagation();
-                const dan = parseInt(button.getAttribute('data-dan'));
-                toggleDan(dan);
+    const onQuiz = {
+        type(d) { const q = P && P.q; if (!q || q.state !== 'ask' || P.qs < 1) return; if (q.typed === '0') q.typed = ''; if (q.typed.length < 3) { q.typed += d; Snd.play('key'); } },
+        erase() { const q = P && P.q; if (q && q.state === 'ask' && q.typed) { q.typed = q.typed.slice(0, -1); Snd.play('tap'); } },
+        submit() {
+            const q = P && P.q; if (!q || q.state !== 'ask' || P.qs < 1) return; if (!q.typed) { P.pops = P.pops.filter(p => p.id !== 'need'); pop('숫자를 먼저 눌러요', 0, -100, { lx: 36, c: Txt.GOLD, id: 'need' }); return; }
+            G.total++; q.t = 0; P.at = 0;
+            if (Number(q.typed) === q.answer) {
+                q.state = 'right'; G.right++; G.combo++; G.maxCombo = Math.max(G.maxCombo, G.combo); const gain = (20 + Math.min(G.combo - 1, 5) * 5) * (G.shark ? 2 : 1); G.score += gain; P.act = 'attack'; Snd.play('right');
+                const i = G.wrong.findIndex(w => w.key === q.key); if (i >= 0) { G.wrong.splice(i, 1); pop('오답 노트에서 졸업!', 0, -100, { lx: 36, c: Txt.POISON, life: 74 }); }
+                pop('+' + gain, 0, -100, { lx: 36, c: Txt.GOLD }); if (G.combo > 1) pop(G.combo + ' 콤보!', 0, -84, { lx: 36, c: Txt.FIRE });
+            } else {
+                q.state = 'wrong'; G.combo = 0; P.act = 'idle'; Snd.play('wrong'); if (!G.wrong.some(w => w.key === q.key)) G.wrong.push(q.info); if (!G.missed.some(w => w.key === q.key)) G.missed.push(q.info);
             }
-        });
-    }
-
-    // 연산 버튼들 - 이벤트 위임 방식 사용
-    const operatorGrid = document.getElementById('operatorGrid');
-    if (operatorGrid) {
-        operatorGrid.addEventListener('click', function(e) {
-            const button = e.target.closest('.operator-btn');
-            if (button) {
-                e.preventDefault();
-                e.stopPropagation();
-                const op = button.getAttribute('data-op');
-                toggleOperator(op);
+        },
+        next() { const q = P && P.q; if (!q) return; if (q.state === 'wrong' && q.t > 46 && G.hp > 0) { Snd.play('tap'); ask(q.f); } }
+    };
+    function quizTick() {
+        const q = P.q, f = q.f; if (fadeThen) return; q.t++; if (q.state === 'ask') bakeSome(3);
+        if (f.back) { const b = f.back, u = Math.min(1, ++b.t / 18); f.x = lerp(b.a, b.b, u * (2 - u)); f.y = -Math.sin(u * Math.PI) * 16; if (u >= 1) { f.y = 0; f.back = null; } }
+        if (q.state === 'right') {
+            if (q.t === 14) Snd.play('hit');
+            q.ball = q.t >= 14 && q.t < 28 ? (q.t - 14) / 14 : -1; if (q.ball >= 0 && q.t % 2 === 0) P.bits.sparks(lerp(P.x + 24, f.x, q.ball), ballY(f, q.ball), 1, '#FF9AC8', 0.5);
+            if (q.t === 28) {
+                f.hp--; q.hp = f.hp; P.shake = 12; Snd.play('boom'); P.bits.boom(f.x, f.t === 'boss' ? -60 : -24, 'fire', f.t === 'boss' ? 1.5 : 1.1); P.bits.sparks(f.x, -30, 12);
+                if (f.t === 'mob') { f.st = 'dead'; f.vy = -6; f.spin = 0; const reward = G.shark ? 100 : 50; G.score += reward; pop('+' + reward, f.x, -60, { c: Txt.GOLD }); const k = f.bonus ? 8 : 4; for (let i = 0; i < k; i++) P.bits.snack(f.x, -20, Math.floor(Math.random() * 8), -1.4 - i * 0.7 * 4 / k, -3.4 - (i % 4) * 0.5); G.snacks += k; if (f.bonus) pop('보너스 간식 두 배!', 0, -116, { lx: 36, c: Txt.POISON, life: 70 }); if (P.treat) { P.bits.sparks(P.treat.x, P.treat.y - 14, 12, '#FFB0D0', 2.4); P.treat = null; } }
+                else { f.mood = 'hurt'; G.score += 20; }
             }
-        });
-    }
-
-    // 기타 버튼들
-    const startBtn = document.getElementById('startGameBtn');
-    if (startBtn) {
-        startBtn.addEventListener('click', function(e) {
-            e.preventDefault();
-            if (!this.disabled) {
-                startSelectedGame();
+            if (q.t === 34) { P.act = 'cheer'; P.at = 0; }
+            if (f.t === 'boss' && q.t === 74) f.mood = 'angry';
+            if (q.t === 78) {
+                if (G.combo >= MAGIC && !G.shark) { q.t = 77; return go(startMagic); }
+                if (letterReady()) { q.t = 77; return go(startLetter); }
+                if (f.t === 'mob') { P.state = 'run'; P.act = 'run'; }
+                else if (f.hp <= 0) { G.score += 100; go(finale); }
+                else if (f.hp === 3 && !f.mid) { f.mid = true; go(() => { const keep = P; playScene(Scenes.bossMid, () => { P = keep; mode = 'play'; fadeA = 1; fadeTo = 0; ask(f); }, P.ride); }); }
+                else ask(f);
             }
-        });
-    }
-    
-    const fullscreenBtn = document.getElementById('fullscreenBtn');
-    if (fullscreenBtn) {
-        fullscreenBtn.addEventListener('click', toggleFullscreen);
-    }
-    
-    const jumpBtn = document.getElementById('jumpBtn');
-    if (jumpBtn) {
-        jumpBtn.addEventListener('click', jump);
-    }
-    
-    const menuBtn = document.getElementById('menuBtn');
-    if (menuBtn) {
-        menuBtn.addEventListener('click', showMenu);
-    }
-    
-    const helpBtn = document.getElementById('helpBtn');
-    if (helpBtn) {
-        helpBtn.addEventListener('click', showHelp);
-    }
-    
-    const submitBtn = document.getElementById('submitBtn');
-    if (submitBtn) {
-        submitBtn.addEventListener('click', submitAnswer);
-    }
-    
-    // 다음 버튼 (캐릭터 선택 -> 수학 선택)
-    const nextToMathBtn = document.getElementById('nextToMathBtn');
-    if (nextToMathBtn) {
-        nextToMathBtn.addEventListener('click', function(e) {
-            e.preventDefault();
-            showMathSelectMenu();
-        });
-    }
-    
-    // 이전 버튼 (수학 선택 -> 캐릭터 선택)
-    const backToCharacterBtn = document.getElementById('backToCharacterBtn');
-    if (backToCharacterBtn) {
-        backToCharacterBtn.addEventListener('click', function(e) {
-            e.preventDefault();
-            showCharacterSelectMenu();
-        });
-    }
-    
-    // 엔터키 이벤트
-    const answerInput = document.getElementById('answerInput');
-    if (answerInput) {
-        answerInput.addEventListener('keypress', function(e) {
-            if (e.key === 'Enter') {
-                submitAnswer();
+        } else if (q.state === 'wrong') {
+            f.lunge = q.t < 40 ? Math.sin(Math.min(1, q.t / 26) * Math.PI) * (f.t === 'boss' ? 26 : f.x - P.x - half() - 26) : 0; if (f.t === 'boss') f.mood = q.t < 30 ? 'wind' : 'angry';
+            if (q.t === 14) {
+                const house = P.ride === 'house', d = f.bonus ? 5 : house ? 10 : 15; G.hp = Math.max(0, G.hp - d); P.act = 'hurt'; P.at = 0; P.shake = 14; Snd.play('hit'); P.bits.sparks(P.x + 14, -34, 8, '#FF7A7A'); pop('-' + d, 0, -100, { lx: 36, c: Txt.FIRE }); if (G.shark) slip(); if (f.bonus) { if (!P.toldB) { P.toldB = 1; pop('괜찮아, 조금만 아파!', 0, -84, { lx: 36, c: Txt.ICE, life: 90 }); } } else if (house && !P.toldH) { P.toldH = 1; pop('화이트하우스가 막아 줬어!', 0, -84, { lx: 36, c: Txt.ICE, life: 90 }); }
             }
-        });
-    }
-
-	// 탑승 모드 체크박스 이벤트
-    const mountCheckbox = document.getElementById('mountCheckbox');
-    if (mountCheckbox) {
-        mountCheckbox.addEventListener('change', function(e) {
-            gameState.mountEnabled = e.target.checked;
-            console.log('탑승 모드:', gameState.mountEnabled ? '활성화' : '비활성화');
-        });
-    }
-	
-    // 커스텀 키보드 이벤트 - 이벤트 위임 방식 사용
-    const customKeyboard = document.getElementById('customKeyboard');
-    if (customKeyboard) {
-        customKeyboard.addEventListener('click', function(e) {
-            const keyBtn = e.target.closest('.key-btn');
-            if (keyBtn) {
-                e.preventDefault();
-                e.stopPropagation();
-                const key = keyBtn.getAttribute('data-key');
-                console.log('키 버튼 클릭:', key);
-                handleKeyPress(key);
-            }
-        });
-    }
-    
-    // 캐릭터 선택 버튼들 - 이벤트 위임 방식 사용
-    const characterGrid = document.getElementById('characterGrid');
-    if (characterGrid) {
-        characterGrid.addEventListener('click', function(e) {
-            const button = e.target.closest('.character-btn');
-            if (button) {
-                e.preventDefault();
-                e.stopPropagation();
-                const character = button.getAttribute('data-character');
-                selectCharacter(character);
-            }
-        });
-    }
-    
-    console.log('모든 이벤트 설정 완료');
-    
-    // 기본 캐릭터 선택 (지율이)
-    selectCharacter('jiyul');
-}
-
-// 커스텀 키보드 처리 함수
-function handleKeyPress(key) {
-    const answerInput = document.getElementById('answerInput');
-    if (!answerInput) return;
-    
-    if (key === 'clear') {
-        // 전체 지우기 (하트 버튼)
-        answerInput.value = '';
-        // 귀여운 효과
-        answerInput.style.transform = 'scale(1.1)';
-        setTimeout(() => {
-            answerInput.style.transform = 'scale(1)';
-        }, 200);
-    } else if (key === 'back') {
-        // 한 글자 지우기
-        answerInput.value = answerInput.value.slice(0, -1);
-    } else {
-        // 숫자 입력 (최대 3자리로 제한)
-        if (answerInput.value.length < 3) {
-            answerInput.value += key;
-            // 입력 효과
-            answerInput.style.backgroundColor = '#FFE4E1';
-            setTimeout(() => {
-                answerInput.style.backgroundColor = '#FFF';
-            }, 100);
+            if (q.t === 44) { P.act = 'idle'; P.at = 0; }
+            if (G.hp <= 0 && q.t === 100) go(gameOver);
         }
     }
-}
+    const ballY = (f, u) => lerp(-40, f.t === 'boss' ? -60 : -26, u) - Math.sin(u * Math.PI) * 16;
+
+    function stageClear() { if (P.want !== null) { G.ride = P.want; P.want = null; } P.state = 'clear'; P.clear = 1; P.healed = G.hp < 100; G.hp = Math.min(100, G.hp + 20); Snd.play('clear'); }
+    function nextStage() { go(() => toCard(P.n + 1)); }
+    function finale() {
+        const perfect = G.total > 0 && G.right === G.total && !G.dodged; store.del('save'); record(true);
+        playScene(Scenes.ending, () => { R = { kind: 'win', perfect, age: 0 }; mode = 'result'; page = 0; fadeA = 1; fadeTo = 0; }, { snacks: G.snacks, perfect, ride: G.ride });
+    }
+    function gameOver() { record(false); R = { kind: 'over', age: 0 }; mode = 'result'; page = 0; P = null; fadeA = 1; fadeTo = 0; Snd.play('over'); }
+    function retry() { const c = JSON.parse(G.checkpoint), n = c.stage, keep = { dodged: G.dodged, dodgeTip: G.dodgeTip, ride: G.ride, met: G.met, chosen: G.chosen, tips: G.tips, total: G.total, right: G.right, maxCombo: G.maxCombo, wrong: G.wrong, missed: G.missed, frames: G.frames }; G = { ...newRun(), ...c, ...keep, hp: 100, combo: 0, shark: false, slips: 0 }; R = null; toCard(n); }
+    function record(win) { const L = store.get('records', []).filter(r => r.id !== G.id); L.push({ id: G.id, score: G.score, stage: G.stage, acc: accuracy(), snacks: G.snacks, win, at: Date.now() }); L.sort((a, b) => b.score - a.score); store.set('records', L.slice(0, 5)); }
+    function quit() { if (P && G && G.total) record(false); go(toTitle); }
+
+    // ============================================================
+    // 그리기
+    // ============================================================
+    const g_ = () => Display.g;
+    function drawPlay(g) {
+        const hx = Math.round(P.hx), scroll = P.x - P.hx, sh = P.shake > 0 ? Math.round(Math.sin(T * 2.3) * Math.min(4, P.shake * 0.4)) : 0, oy = fy() + FEET, sx = x => Math.round(x - scroll);
+        g.save(); g.translate(sh, -P.lift); World.render(g, P.theme, scroll, T, W, H, fy());
+        const vis = P.objs.filter(o => o.x > scroll - 90 && o.x < scroll + W + 100);
+        // 도착 깃발
+        const ex = sx(P.end); if (P.n < LAST && ex < W + 60) goalFlag(g, ex + 40, oy - 8);
+        for (const o of vis) { const x = sx(o.x); if (o.t === 'ob') GFX.shadow(g, x, oy, o.w / 2 + 3, 0.3); else if (o.t === 'snack') { if (!o.got) GFX.shadow(g, x, oy, 5, 0.18); } else GFX.shadow(g, x - (o.lunge || 0), oy, o.t === 'boss' ? 44 : 15, 0.34); }
+        for (const o of vis) if (o.t === 'ob') GFX.spr(g, Mobs.obstacle(o.k), sx(o.x), oy);
+        // 뒤따르는 친구
+        if (P.sw) drawSwap(g, hx, oy);
+        else {
+            for (const c of P.comps.slice().reverse()) { const air = c.y < 0 && c.vy !== 0, act = air ? 'jump' : c.v > 0.4 ? 'run' : P.act === 'cheer' ? 'cheer' : 'idle'; GFX.shadow(g, sx(c.x), oy, 26, 0.3); GFX.spr(g, Heroes.frame(c.id, act, air ? (c.vy < -1.4 ? 0 : c.vy < 1.4 ? 1 : 2) : act === 'run' ? Heroes.stride(c.id, c.dist, 'run') : Math.floor(P.at / (act === 'cheer' ? 5 : 9))), sx(c.x), oy + Math.round(c.y)); }
+            drawHero(g, hx, oy);
+        }
+        for (const o of vis) {
+            const x = sx(o.x);
+            if (o.t === 'snack') { if (!o.got) GFX.spr(g, Mobs.snack(o.k), x, oy + Math.round(o.y + Math.sin(T * 0.07 + o.ph) * 2)); }
+            else if (o.t === 'mob') { const wk = (o.st === 'walk' && P.state !== 'quiz') || o.run; GFX.spr(g, Mobs.letter(o.ch, wk ? o.dist / (4 * Mobs.MOB_S) * 8 : o.st === 'dead' ? 2 : Math.floor(T / 9) % 8, o.st === 'dead' ? 'dead' : P.q && P.q.f === o && P.q.state === 'wrong' && P.q.t > 30 ? 'happy' : o.mood || 'angry'), x - Math.round(o.lunge || 0) + (o.jit ? (T & 2 ? 1 : -1) : 0), oy + Math.round(o.y), o.st === 'passed' ? o.age > 10 : o.st === 'gag' && o.flip); if (o.st === 'passed' && o.age > 10 && o.age < 90) UI.emote(g, '?', x, oy - 54, o.age - 10); }
+            else if (o.t === 'boss') GFX.spr(g, Mobs.boss(T / 7, o.mood, bossK()), x - Math.round(o.lunge || 0) + (o.mood === 'hurt' ? (T & 2 ? 1 : -1) : 0), oy);
+        }
+        if (P.g && P.g.peel) GFX.spr(g, Mobs.banana(), sx(P.g.peel.x), oy + Math.round(P.g.peel.y)); if (P.treat) GFX.spr(g, Mobs.treat(), sx(P.treat.x), oy + Math.round(P.treat.y));
+        if (P.q && P.q.ball >= 0 && P.state === 'quiz') { const u = P.q.ball; GFX.light(g, sx(lerp(P.x + 24, P.q.f.x, u)), oy + ballY(P.q.f, u), 14, '#FFB05A', 0.8); GFX.spr(g, G.shark ? Shark.star(T >> 2) : Mobs.pingball(), sx(lerp(P.x + 24, P.q.f.x, u)), oy + ballY(P.q.f, u)); }
+        P.bits.draw(g, -scroll, oy);
+        g.restore();
+        World.overlay(g, P.theme, scroll, T, W, H, H + 8 + Math.round(P.qs * 40));
+        const put = []; for (const p of P.pops) {
+            const up = Math.round(Math.min(p.age, 14) * 1.1), a = p.life - p.age < 10 ? (p.life - p.age) / 10 : 1, tw = p.big ? p.big.width / 2 + 2 : Txt.width(p.text, 'L') / 2 + 6, x = clamp(p.lx !== undefined ? hx + p.lx + tw : p.dx === undefined ? sx(p.x) : hx + p.dx, tw, W - tw);
+            let y = Math.max(UI.BAR + 5, oy - P.lift + p.y - up); for (let k = 0; k < 6; k++) { const q = put.find(q => Math.abs(q.x - x) < q.w + tw - 6 && Math.abs(q.y - y) < 21); if (!q) break; y = q.y + 21; }
+            put.push({ x, y, w: tw }); if (p.big) { g.globalAlpha = a; GFX.spr(g, p.big, x, y + 8); g.globalAlpha = 1; continue; } if (p.text.length > 6) { g.globalAlpha = a * 0.72; g.fillStyle = '#160E30'; g.fillRect(Math.round(x - tw), y - 2, Math.round(tw * 2), 18); g.fillRect(Math.round(x - tw) - 1, y - 1, Math.round(tw * 2) + 2, 16); g.globalAlpha = 1; } Txt.draw(g, p.text, x, y, { font: 'L', align: 'center', color: p.c || '#FFFFFF', line: UI.INK, alpha: a });
+        }
+        const run = P.state === 'run';
+        if (P.g) {
+            const top = headTop() + 6; for (const q of P.g.says) { const m = q.who === P.g.f; UI.speech(g, q.text, m ? sx(q.who.x) : hx + (q.who === 'mount' && P.ride === 'kiwi' ? 16 : 0), oy + (m ? Math.round(q.who.y) - 54 : Math.round(P.y) - top), W, q.age); }
+            if (P.g.line) UI.caption(g, P.g.line, W, UI.BAR + 7, { color: '#FFFFFF' });
+        }
+        if (P.hint > 0 && run && !P.q) { if (Math.floor(T / 20) % 4) UI.caption(g, '화면을 누르면 점프!', W, Math.round(H * 0.3) + 27, { color: '#FFFFFF' }); }
+        else if (P.blocked && run && Math.floor(T / 16) % 3) UI.caption(g, '점프!', W, Math.round(H * 0.36), { color: '#FFFFFF' });
+        if (P.intro < 130 && !P.sw && run) { const a = clamp(Math.min(P.intro / 10, (130 - P.intro) / 14), 0, 1), L = UI.logo(World.name(P.n), { up: 1 }); g.globalAlpha = a; GFX.spr(g, L, W / 2, Math.round(H * 0.3 - (1 - a) * 12)); g.globalAlpha = 1; }
+        if (run && P.friends.length && P.qs === 0) {
+            const tip = !G.chosen && G.tips < 3 && P.intro > 150 && P.intro < 420; if (tip && P.intro === 151) G.tips++;
+            UI.chips(g, ['', ...P.friends], P.sw ? P.sw.to : P.ride, P.want, T, tip, paused || fadeThen ? null : choose);
+        }
+        // 처음 두 번은 첫 도둑이 다가올 때 알려 준다
+        if (run && !P.q && !P.sw && (P.tipD || G.dodgeTip < 2) && !(P.friends.length && !G.chosen && P.intro < 420)) {
+            const m = P.objs.find(o => o.t === 'mob' && o.st === 'walk');
+            if (m && m === P.objs.find(o => o.t === 'mob') && m.x - P.x < 270 && !P.objs.some(o => o.t === 'ob' && o.x > P.x && o.x < m.x)) { if (!P.tipD) { P.tipD = 1; G.dodgeTip++; } g.save(); if (P.friends.length) g.translate(clamp(Math.round(240 - W / 2), 0, 62), 0); UI.caption(g, '부딪히면 수학 문제, 점프하면 피하기!', W, UI.BAR + 8, { color: '#FFFFFF', font: 'r' }); g.restore(); }
+        }
+        if (P.clear > 10) { const p = clamp((P.clear - 10) / 12, 0, 1), L = UI.logo('STAGE ' + P.n + ' CLEAR!', { up: 1, hex: '#7AE04A', side: '#1E6A3A' }); GFX.spr(g, L, W / 2, Math.round(H * 0.32 - (1 - p) * 70)); if (P.clear > 40) UI.caption(g, P.healed ? '하트가 회복됐어요!' : '하트가 가득! 최고예요', W, Math.round(H * 0.32) + 24, { color: '#FFFFFF' }); }
+        if (P.q && P.qs > 0) { const e = P.qs * P.qs * (3 - 2 * P.qs), off = Math.round((1 - e) * (UI.quizBox(W, H).h + 4)); g.save(); g.translate(0, off); UI.quiz(g, P.q, G, W, H, T, P.qs >= 1 && !paused && !fadeThen ? onQuiz : null); g.restore(); }
+        const last = P.n === LAST && P.q && P.q.f.t === 'boss';
+        UI.hud(g, { hp: G.hp, stage: P.n, unit: P.n === LAST ? '8·9단' : Quiz.label(G.study), score: G.score, snacks: G.snacks, prog: P.x / P.end, boss: last }, W, T, paused || fadeThen ? null : pause);
+    }
+    function drawHero(g, hx, oy) {
+        const id = heroId(P.ride), live = P.state === 'run' || P.state === 'gag', air = live && (P.y < P.floor0 || P.vy < 0), act = P.stun ? 'hurt' : air ? 'jump' : P.state === 'gag' && P.g.s < 0 ? 'run' : P.state === 'run' ? (P.v > 0.2 ? 'run' : 'idle') : P.state === 'clear' && P.clear < 24 ? 'run' : P.act;
+        const i = act === 'jump' ? (P.vy < -1.4 ? 0 : P.vy < 1.4 ? 1 : 2) : act === 'run' ? Heroes.stride(id, P.dist, 'run') : act === 'attack' ? Math.min(6, Math.floor(P.at / 4.4)) : act === 'hurt' ? Math.min(2, Math.floor(P.at / 9)) : Math.floor(P.at / (act === 'cheer' ? 5 : 9));
+        GFX.shadow(g, hx, oy, (P.ride === 'house' ? 30 : P.ride ? 26 : 13) * clamp(1 + P.y / 170, 0.45, 1), 0.36); GFX.spr(g, Heroes.frame(id, act, i), hx, oy + Math.round(P.y));
+        if (P.ride === 'house' && T % 24 === 0) P.bits.puff(P.x - 16, P.y - 66, 1);
+    }
+    // 갈아타기: 새 탈것이 앞으로 나오고 크림이가 폴짝 뛰어 옮겨 탄다
+    function drawSwap(g, hx, oy) {
+        const S = P.sw, u = clamp(S.t / 40, 0, 1), e = u * u * (3 - 2 * u), seat = r => r === 'house' ? (G.shark ? -33 : -46) : r ? -10 : 0, arc = Math.sin(u * Math.PI);
+        for (const q of S.items.slice().sort((p, r) => (p.id === S.to) - (r.id === S.to))) {
+            const off = lerp(q.a, q.b, e), moved = Math.abs(q.a - q.b) > 4, y = lerp(q.ya, q.yb, e) - (S.near && moved ? arc * 34 : 0), act = S.near ? (moved && u > 0.08 && u < 0.92 ? 'jump' : 'idle') : 'run';
+            GFX.shadow(g, hx + off, oy, 28, 0.34); GFX.spr(g, Heroes.frame(q.id, act, act === 'run' ? Heroes.stride(q.id, P.dist + off, 'run') : act === 'jump' ? (u < 0.4 ? 0 : u < 0.6 ? 1 : 2) : 0), Math.round(hx + off), oy + Math.round(y));
+        }
+        GFX.spr(g, Heroes.frame(heroId(''), 'jump', u < 0.35 ? 0 : u < 0.65 ? 1 : 2), hx - 2, oy + Math.round(lerp(seat(S.from), seat(S.to), u) - arc * 44));
+    }
+    function goalFlag(g, x, y) { const c = '#C8CCE0'; g.fillStyle = UI.INK; g.fillRect(x - 2, y - 74, 5, 76); g.fillStyle = c; g.fillRect(x - 1, y - 73, 3, 74); for (let i = 0; i < 40; i++) { const w = Math.round(Math.sin(i * 0.2 - T * 0.12) * 2); for (let j = 0; j < 4; j++) { g.fillStyle = ((i >> 3) + j) & 1 ? '#FFFFFF' : '#2A2450'; g.fillRect(x + 2 + i, y - 72 + j * 6 + w, 1, 6); } } g.fillStyle = '#FFC83A'; g.fillRect(x - 2, y - 78, 5, 5); }
+
+    // 이동 지도
+    function drawCard(g) {
+        const n = card.n, bg = UI.disc; g.fillStyle = '#120D2A'; g.fillRect(0, 0, W, H); for (let i = 0; i < 60; i++) { g.fillStyle = hash(i, 3) > 0.7 ? '#FFE9B0' : '#8A7AC8'; if (Math.sin(T * 0.04 + i * 2) > -0.4) g.fillRect(Math.floor(hash(i, 1) * W), Math.floor(hash(i, 2) * H), 1, 1); }
+        const L = UI.logo('STAGE ' + n, { up: 1 }); const ty = Math.round(H * 0.1) + 2; GFX.spr(g, L, W / 2, ty); Txt.draw(g, World.name(n), W / 2, ty + 20, { font: 'L', align: 'center', color: '#FFFFFF', line: UI.INK });
+        const sub = n === LAST ? '8단과 9단 대결! 숫자 대마왕이 기다린다' : Quiz.label(G.study) + ' 문제가 나와요'; Txt.draw(g, sub, W / 2, ty + 39, { font: 'b', align: 'center', color: Txt.ICE, line: UI.INK });
+        const pw = Math.min(W - 60, 460), x0 = (W - pw) / 2, y0 = Math.max(Math.round(H * 0.61), ty + 127), gap = Math.min(70, H - y0 - 26), at = i => { const r = Math.floor((i - 1) / 10), c = (i - 1) % 10; return [Math.round(x0 + (r ? 9 - c : c) / 9 * pw), Math.round(y0 + r * gap + Math.sin(i * 1.3) * 4)]; };
+        for (let i = 1; i < LAST; i++) { const [a, b] = at(i), [c, d] = at(i + 1), k = Math.max(Math.abs(c - a), Math.abs(d - b)) / 6; for (let q = 0; q <= k; q++) { g.fillStyle = i < n ? '#FFC83A' : '#4A4080'; g.fillRect(Math.round(lerp(a, c, q / k)) - 1, Math.round(lerp(b, d, q / k)), 3, 2); } }
+        for (let i = 1; i <= LAST; i++) { const [x, y] = at(i), c = UI.disc(i === LAST ? 11 : 8, i < n ? '#FFB62A' : i === n ? '#5AC24E' : i === LAST ? '#C2284A' : '#6A5FA8'); g.drawImage(c, x - (c.width >> 1), y - (c.height >> 1)); Txt.draw(g, String(i), x, y - 6, { font: 'b', align: 'center', color: '#FFFFFF', line: '#2A1A4A' }); }
+        const [px, py] = n > 1 ? [0, 1].map(k => lerp(at(n - 1)[k], at(n)[k], clamp((card.age - 16) / 40, 0, 1))) : at(1), walk = n > 1 && card.age > 16 && card.age < 56; GFX.spr(g, Heroes.frame(heroId(''), walk ? 'walk' : 'cheer', Math.floor(card.age / 5)), Math.round(px), Math.round(py) - 7, n > 11 || (n > 10 && walk));
+    }
+
+    // 성적표와 게임 오버
+    const grade = a => a >= 95 ? ['S', '수학 슈퍼 천재', '#FFC72E'] : a >= 85 ? ['A', '수학 마법사', '#FF7AB0'] : a >= 70 ? ['B', '수학 용사', '#4BA3F0'] : a >= 50 ? ['C', '수학 탐험가', '#5AC24E'] : ['D', '수학 새싹', '#8AC85A'];
+    const clock = f => { const s = Math.floor(f / 60); return Math.floor(s / 60) + '분 ' + String(s % 60).padStart(2, '0') + '초'; };
+    function drawResult(g) {
+        const win = R.kind === 'win'; World.render(g, win ? 'cloud' : 'village', 330 + (win ? T * 0.2 : 0), T, W, H, fy()); UI.dim(g, W, H, win ? 0.3 : 0.55);
+        const L = UI.logo(win ? '성적표' : '아쉬워요!', { up: 1, hex: win ? undefined : '#FF7A6A' }); GFX.spr(g, L, W / 2, 27);
+        const y = 50, h = H - y - 44, lw = Math.min(196, Math.floor((W - 18) * 0.44)), x = Math.round((W - Math.min(W - 12, 580)) / 2), rw = Math.min(W - 12, 580) - lw - 6;
+        UI.panel(g, x, y, lw, h, 'navy'); UI.panel(g, x + lw + 6, y, rw, h, 'paper');
+        const acc = accuracy(), gr = grade(acc), rows = [['점수', String(G.score)], ['정답률', acc + '% (' + G.right + '/' + G.total + ')'], ['최고 콤보', G.maxCombo + ' 콤보'], ['되찾은 간식', G.snacks + '개'], win ? ['플레이 시간', clock(G.frames)] : ['도착한 곳', 'STAGE ' + G.stage]];
+        let yy = y + 10; if (win) { const c = UI.disc(17, gr[2]); g.drawImage(c, x + 12, yy); Txt.draw(g, gr[0], x + 30, yy + 11, { font: 'L', align: 'center', scale: 1, color: '#FFFFFF', line: '#3A1A2A' }); Txt.draw(g, '오늘의 등급', x + 56, yy + 2, { font: 'r', color: '#B8B0E8' }); Txt.draw(g, gr[1], x + 56, yy + 17, { font: 'L', color: Txt.GOLD, line: UI.INK }); yy += 44; } else { GFX.spr(g, Heroes.frame('cream', 'sad', Math.floor(T / 16)), x + 26, yy + 66); Txt.draw(g, '괜찮아,', x + 52, yy + 14, { font: 'L', color: '#FFFFFF', line: UI.INK }); Txt.draw(g, '다시 하면 돼!', x + 52, yy + 33, { font: 'L', color: '#FFFFFF', line: UI.INK }); yy += 74; }
+        const step = clamp(Math.floor((y + h - 8 - yy) / rows.length), 13, 20); rows.forEach(([a, b], i) => { Txt.draw(g, a, x + 12, yy + i * step, { font: 'b', color: '#B8B0E8', line: UI.INK }); Txt.draw(g, b, x + lw - 12, yy + i * step, { font: 'b', align: 'right', color: '#FFFFFF', line: UI.INK }); });
+        // 다시 볼 문제: 식과 도움말
+        const wx = x + lw + 18, ww = rw - 24, list = G.missed, items = list.map(w => { const e = Math.max(92, Txt.width(w.full, 'b') + 10); return { w, L: Txt.wrap(w.tip, ww - e, 'r').slice(0, 2), e }; });
+        Txt.draw(g, !list.length && win ? '모든 문제를 맞혔어요' : '다시 볼 문제', wx, y + 9, { font: 'b', color: '#8A3A1A' }); g.fillStyle = '#C99A5A'; g.fillRect(wx, y + 24, ww, 1);
+        const pages = [[]]; let used = 0; for (const it of items) { const q = it.L.length * 13 + 4; if (used + q > h - 38 && pages[pages.length - 1].length) { pages.push([]); used = 0; } pages[pages.length - 1].push(it); used += q; }
+        page = page % pages.length; let qy = y + 29; for (const it of pages[page]) { Txt.draw(g, it.w.full, wx, qy, { font: 'b', color: '#2456B8' }); it.L.forEach((l, i) => Txt.draw(g, l, wx + it.e, qy + i * 13, { font: 'r', color: '#3A2A1A' })); qy += it.L.length * 13 + 4; }
+        if (!list.length && win) { GFX.spr(g, Mobs.trophy(), x + lw + 6 + rw / 2, y + h / 2 + 38); Txt.draw(g, '완벽해요!', x + lw + 6 + rw / 2, y + h / 2 + 44, { font: 'L', align: 'center', color: '#C8502A' }); }
+        if (pages.length > 1) UI.button(g, 'page', `다음 장 ${page + 1}/${pages.length}`, x + lw + rw - 84, y + 4, 82, 19, 'gold', () => { page++; Snd.play('tap'); }, { color: '#6A2A08', line: '#FFF0B0' });
+        const by = H - 38, live = !fadeThen && R.age > 30;
+        if (win) UI.button(g, 'home', '처음 화면으로', W / 2 - 75, by, 150, 32, 'green', live && (() => go(toTitle)), { font: 'L' });
+        else { UI.button(g, 'retry', '이 스테이지 다시 도전', W / 2 - 138, by, 190, 32, 'green', live && (() => go(retry)), { font: 'L' }); UI.button(g, 'home', '처음 화면', W / 2 + 64, by + 4, 74, 24, 'steel', live && (() => go(toTitle))); }
+    }
+
+    // ---------- 공부할 내용 고르기 ----------
+    const DEFAULT_STUDY = { dans: [2, 3], ops: [] };
+    function toStudy() { const s = store.get('study', DEFAULT_STUDY); pickSet = Quiz.ok(s) ? { dans: s.dans.slice(), ops: s.ops.slice() } : { dans: [2, 3], ops: [] }; mode = 'study'; menu = null; }
+    function toggle(list, v) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); else list.push(v); Snd.play('key'); }
+    function startStudy() { if (!Quiz.ok(pickSet)) return; store.set('study', pickSet); Snd.play('start'); go(startNew); }
+    function drawStudy(g) {
+        World.render(g, 'classroom', 160, T, W, H, fy()); UI.dim(g, W, H, 0.45); const S = pickSet, live = !fadeThen, w = Math.min(W - 12, 520), x = Math.round((W - w) / 2), h = Math.min(H - 94, 196), y = Math.round((H - 46 + 48 - h) / 2);
+        GFX.spr(g, UI.logo('무엇을 공부할까?', { up: 1 }), W / 2, y - 21); UI.panel(g, x, y, w, h, 'navy');
+        const all = S.dans.length === 8, gap = 5, bw = Math.floor((w - 28 - gap * 7) / 8), bh = clamp(Math.round(h * 0.2), 28, 36), y1 = y + 9, y2 = y1 + 21, y3 = y2 + bh + 11, y4 = y3 + 19;
+        Txt.draw(g, '구구단', x + 14, y1 + 2, { font: 'L', color: Txt.GOLD, line: UI.INK });
+        UI.button(g, 'all', all ? '모두 끄기' : '모두 켜기', x + w - 88, y1 - 2, 74, 20, 'violet', live && (() => { S.dans = all ? [] : Quiz.DANS.slice(); Snd.play('select'); }), { pad: 2 });
+        Quiz.DANS.forEach((d, i) => UI.button(g, 'dan' + d, d + '단', x + 14 + i * (bw + gap), y2, bw, bh, S.dans.includes(d) ? 'green' : 'steel', live && (() => toggle(S.dans, d)), { font: 'L', pad: 2, color: S.dans.includes(d) ? '#FFFFFF' : '#C0C8E4' }));
+        Txt.draw(g, '셈', x + 14, y3 + 1, { font: 'L', color: Txt.GOLD, line: UI.INK });
+        const ow = Math.floor((w - 28 - gap * 3) / 4); Quiz.OPS.forEach((o, i) => { const on = S.ops.includes(o); UI.button(g, 'op' + o, { add: '더하기', sub: '빼기', mul: '곱하기 빈칸', div: '나누기' }[o], x + 14 + i * (ow + gap), y4, ow, bh, on ? 'green' : 'steel', live && (() => toggle(S.ops, o)), { font: ow < 104 && o === 'mul' ? 'b' : 'L', pad: 2, color: on ? '#FFFFFF' : '#C0C8E4' }); });
+        const say = !Quiz.ok(S) ? '하나 이상 골라야 출발할 수 있어요' : !S.ops.length ? '고른 구구단 문제가 나와요' : S.ops.includes('mul') && S.dans.length ? '셈 문제가 나와요. 곱하기 빈칸은 고른 단에서 나와요' : S.dans.length ? '셈을 고르면 구구단 대신 셈 문제가 나와요' : '고른 셈 문제가 나와요';
+        const y5 = y4 + bh + 9; if (y5 + 13 < y + h - 5) Txt.draw(g, say, W / 2, Math.round((y5 + y + h - 5) / 2) - 7, { font: 'b', align: 'center', color: Quiz.ok(S) ? Txt.ICE : '#FFB0C8', line: UI.INK });
+        const ok = Quiz.ok(S); UI.button(g, 'back', '뒤로', W / 2 - 138, H - 36, 74, 28, 'steel', live && (() => { Snd.play('tap'); go(toTitle); })); UI.button(g, 'go', '모험 출발!', W / 2 - 54, H - 38, 192, 32, ok ? 'green' : 'steel', live && ok && startStudy, { font: 'L', color: ok ? '#FFFFFF' : '#A8B2D8', off: !ok });
+    }
+
+    // ---------- 10문제 연속 정답 변신 ----------
+    // 문제를 읽는 동안과 이동 지도에서 조금씩 미리 구워 두어 장면이 끊기지 않게 한다
+    let bake = [], baked = '';
+    function bakeMagic() {
+        const key = [W, H, friendsAt(G.stage).join()].join(); if (baked === key) return; baked = key; bake = Transform.jobs(W, H);
+        for (const r of ['', ...friendsAt(G.stage)]) for (const [a, k] of ACTS) for (let i = 0; i < Math.min(k, Heroes.frames('shark' + (r ? '+' + r : ''), a)); i++) bake.push(() => Heroes.frame('shark' + (r ? '+' + r : ''), a, i));
+    }
+    function bakeSome(ms) { const t0 = performance.now(); while (bake.length && performance.now() - t0 < ms) bake.shift()(); }
+    const CUES = [[0, 'magic'], [Transform.T.wrap, 'swish'], [Transform.T.close, 'swish'], [Transform.T.cuts, 'pick'], [Transform.T.cuts + 42, 'pick'], [Transform.T.cuts + 84, 'pick'], [Transform.T.bloom, 'bloom'], [Transform.T.pose, 'clear']];
+    function startMagic() { bakeMagic(); magic = { t: 0, keep: P }; P = null; mode = 'magic'; fadeA = 1; fadeTo = 0; }
+    function updateMagic() {
+        if (bake.length) { fadeA = 1; bakeSome(12); return; }
+        for (const [t, s] of CUES) if (t === magic.t) Snd.play(s); if (++magic.t >= Transform.LEN) go(endMagic);
+    }
+    function endMagic() { P = magic.keep; magic = null; mode = 'play'; G.shark = true; G.slips = 0; P.act = 'cheer'; P.at = 0; pop('상어 크림이 변신!', 0, -120, { lx: 36, c: Txt.ICE, life: 90 }); }
+    // 변신 중에 틀린 횟수를 세고, 세 번째에는 별가루가 흩어지며 평소 모습으로 돌아온다
+    function slip() { if (++G.slips >= SLIPS) return revert(); pop(`변신 기회 ${SLIPS - G.slips}번 남았어요`, 0, -84, { lx: 36, c: Txt.ICE, life: 90 }); }
+    function revert() { G.shark = false; G.slips = 0; Snd.play('revert'); for (const c of ['#8CCDF0', '#F58CA6', '#FFD65A']) P.bits.sparks(P.x, P.y - 40, 10, c, 2.6); P.bits.dust(P.x, P.y, 10, 0.2); pop('변신이 풀렸어요', 0, -84, { lx: 36, c: Txt.ICE, life: 90 }); }
+
+    // ---------- 숨은 편지: 2~9단을 모두 고르고 50문제 넘게, 20분 안에, 하나도 안 틀렸을 때 ----------
+    const letterReady = () => !G.letter && G.study.dans.length === 8 && G.total >= 50 && G.right === G.total && G.frames <= 20 * 60 * 60;
+    function startLetter() { G.letter = true; letter = { t: 0, keep: P }; P = null; mode = 'letter'; Snd.play('bloom'); fadeA = 1; fadeTo = 0; }
+    function endLetter() { P = letter.keep; letter = null; mode = 'play'; }
+    function drawLetter(g) {
+        World.render(g, 'cloud', 300 + T * 0.15, T, W, H, fy()); UI.dim(g, W, H, 0.25); for (let i = 0; i < 26; i++) UI.star(g, hash(i, 1) * W, (hash(i, 2) * H + T * (0.3 + hash(i, 3) * 0.4)) % H, 1 + (i % 3), ['#FFE36B', '#FF9AC8', '#8AF0E8'][i % 3]);
+        const w = Math.min(W - 20, 440), h = 142, x = Math.round((W - w) / 2), y = Math.max(47, Math.round(H / 2) - 100); GFX.spr(g, UI.logo('축하해요!', { up: 1, hex: '#FF9AC8', side: '#9A2E6A' }), W / 2, y - 21); UI.panel(g, x, y, w, h, 'paper');
+        const put = (s, yy, f, c) => Txt.draw(g, s, W / 2, yy, { font: f, align: 'center', color: c });
+        put('미션을 통과했어요! 정말 대단해요!', y + 11, 'L', '#C2284A'); put('2~9단 모든 문제를 20분 안에 100% 정답!', y + 32, 'b', '#8A3A1A'); g.fillStyle = '#C99A5A'; g.fillRect(x + 24, y + 50, w - 48, 1);
+        put('July 18th, 2017 was the most blessed day', y + 56, 'b', '#2456B8'); put('from Mom and Dad for you!', y + 70, 'b', '#2456B8'); put('2017년 07월 18일은', y + 91, 'L', '#5A34B0'); put('엄마와 아빠한테 가장 축복받은 날이야!', y + 110, 'L', '#5A34B0');
+        const id = heroId(''), cy = H - 6, side = Math.min(200, W / 2 - 54); GFX.shadow(g, W / 2 - side, cy, 15, 0.35); GFX.spr(g, Heroes.frame(id, 'cheer', Math.floor(T / 5)), Math.round(W / 2 - side), cy); GFX.spr(g, Mobs.cake(), Math.round(W / 2 + side), cy);
+        UI.button(g, 'letter', '게임 계속하기', W / 2 - 75, H - 40, 150, 32, 'green', !fadeThen && letter.t > 60 && (() => { Snd.play('tap'); go(endLetter); }), { font: 'L' });
+    }
+
+    // 타이틀
+    function drawTitle(g) {
+        Scenes.title(g, T, W, H); const s = store.get('save'), live = !menu && !fadeThen, y = H - 38;
+        const L = [], btn = (id, label, w, style, fn, o) => L.push([id, label, w, style, fn, o]), gold = { font: 'L', color: '#6A2A08', line: '#FFF0B0' };
+        if (s) { btn('cont', '이어하기 ' + s.stage, 126, 'green', () => { Snd.play('start'); go(resume); }, { font: 'L' }); btn('new', '처음부터', 92, 'gold', () => { Snd.play('start'); go(toStudy); }, gold); } else btn('new', '게임 시작', 150, 'green', () => { Snd.play('start'); go(toStudy); }, { font: 'L' });
+        btn('rec', '기록', 54, 'violet', () => { menu = 'records'; Snd.play('tap'); }); btn('help', '도움말', 60, 'blue', () => { menu = 'help'; Snd.play('tap'); });
+        let x = Math.round(W / 2 - (L.reduce((a, q) => a + q[2] + 10, -10)) / 2); for (const [id, label, w, style, fn, o] of L) { UI.button(g, id, label, x, y, w, 32, style, live && fn, o); x += w + 10; }
+    }
+    const HELP = [['jump', '화면 아무 곳이나 누르면 점프! 키위를 타면 공중에서 한 번 더 뛸 수 있어요.'], ['quiz', '도둑과 부딪히면 수학 문제! 점프로 피해도 장난꾸러기 도둑이 스테이지마다 세 번은 꼭 따라와요.'], ['heart', '틀리면 하트가 줄고, 스테이지를 깨면 하나 돌아와요. 놓친 문제는 다시 나와요.'], ['magic', '10문제를 잇달아 맞히면 상어 크림이로 변신! 점수가 두 배예요. 세 번 틀리면 원래 모습으로 돌아와요.'], ['ride', '친구를 만난 뒤에는 왼쪽 위 얼굴을 눌러 골라 타요. 화이트하우스는 하트가 덜 줄어요.'], ['key', '키보드: 스페이스 점프, 1~3 골라 타기, 숫자로 답 쓰기, 엔터 공격, ESC 쉬기']];
+    function drawHelp(g) {
+        UI.dim(g, W, H, 0.6); const w = Math.min(W - 16, 500), h = Math.min(H - 8, 270), x = Math.round((W - w) / 2), y = Math.round((H - h) / 2); UI.panel(g, x, y, w, h, 'navy'); Txt.draw(g, '도움말', W / 2, y + 8, { font: 'L', align: 'center', color: Txt.GOLD, line: UI.INK });
+        const step = Math.floor((h - 66) / HELP.length); HELP.forEach(([k, s], i) => {
+            const yy = y + 30 + i * step, cy = yy + Math.round(step / 2);
+            if (k === 'heart') { GFX.spr(g, Mobs.heart(2), x + 24, cy); GFX.spr(g, Mobs.heart(0), x + 41, cy); }
+            else if (k === 'jump') { GFX.spr(g, Mobs.snack('donut'), x + 22, cy + 11); GFX.spr(g, Mobs.snack('candy'), x + 42, cy + 4); }
+            else if (k === 'ride') { UI.panel(g, x + 16, cy - 15, 32, 29, 'gold', { flat: 1 }); g.drawImage(Heroes.badge('kiwi'), x + 17, cy - 14); }
+            else if (k === 'magic') { g.save(); g.beginPath(); g.rect(x + 14, cy - 15, 38, 30); g.clip(); g.drawImage(Shark.portrait('happy', 'smile'), x + 33 - 40, cy - 50); g.restore(); }
+            else { const L = { quiz: '7', key: 'ESC' }[k]; UI.panel(g, x + 14, cy - 10, 37, 20, { quiz: 'blue', key: 'steel' }[k], { flat: 1 }); Txt.draw(g, L, x + 33, cy - 7, { font: k === 'key' ? 'b' : 'L', align: 'center', color: '#FFFFFF', line: UI.INK }); }
+            const L = Txt.wrap(s, w - 84, 'b'); L.forEach((l, j) => Txt.draw(g, l, x + 66, cy - Math.round(L.length * 7) + j * 14, { font: 'b', color: '#FFFFFF', line: UI.INK }));
+        });
+        UI.button(g, 'close', '알겠어요', W / 2 - 50, y + h - 32, 100, 25, 'green', () => { menu = null; Snd.play('tap'); });
+    }
+    function drawRecords(g) {
+        UI.dim(g, W, H, 0.6); const L = store.get('records', []), w = Math.min(W - 16, 420), h = 196, x = Math.round((W - w) / 2), y = Math.round((H - h) / 2); UI.panel(g, x, y, w, h, 'navy'); Txt.draw(g, '최고 기록', W / 2, y + 8, { font: 'L', align: 'center', color: Txt.GOLD, line: UI.INK });
+        if (!L.length) Txt.draw(g, '아직 기록이 없어요. 첫 모험을 떠나 볼까요?', W / 2, y + 84, { font: 'b', align: 'center', color: '#FFFFFF', line: UI.INK });
+        L.slice(0, 5).forEach((r, i) => { const yy = y + 33 + i * 24; g.fillStyle = i & 1 ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.1)'; g.fillRect(x + 8, yy, w - 16, 22); const c = UI.disc(8, ['#FFC72E', '#C8D4E8', '#D8884A', '#6A5FA8', '#6A5FA8'][i]); g.drawImage(c, x + 13, yy + 2); Txt.draw(g, String(i + 1), x + 22, yy + 5, { font: 'b', align: 'center', color: '#FFFFFF', line: '#2A1A4A' }); Txt.draw(g, String(r.score).padStart(6, '0'), x + 42, yy + 5, { font: 'b', color: '#FFFFFF', line: UI.INK }); Txt.draw(g, r.win ? '대마왕 격파!' : 'STAGE ' + r.stage, x + 104, yy + 5, { font: 'b', color: r.win ? Txt.FIRE : Txt.ICE, line: UI.INK }); Txt.draw(g, '정답률 ' + r.acc + '%', x + w - 18, yy + 5, { font: 'b', align: 'right', color: '#D8D2FF', line: UI.INK }); });
+        UI.button(g, 'close', '닫기', W / 2 - 50, y + h - 32, 100, 25, 'green', () => { menu = null; Snd.play('tap'); });
+    }
+    // 쉬는 시간: 계속하기는 크게, 나가기는 작게 떨어뜨려 잘못 누르지 않게
+    function pause() { if (mode !== 'play' || paused || fadeThen) return; paused = true; Snd.play('tap'); }
+    function unpause() { paused = false; menu = null; Snd.play('tap'); }
+    function drawPause(g) {
+        UI.dim(g, W, H, 0.62); const w = 276, h = 178, x = Math.round((W - w) / 2), y = Math.round((H - h) / 2) + 6; UI.panel(g, x, y, w, h, 'navy'); GFX.spr(g, UI.logo('잠깐 쉬기', { up: 1, hex: '#8AD0FF', side: '#1E3A8A' }), W / 2, y + 3);
+        const live = !menu; UI.button(g, 'resume', '계속하기', x + 20, y + 32, w - 40, 54, 'green', live && unpause, { font: 'L' });
+        UI.button(g, 'sound', Snd.on ? '소리 켜짐' : '소리 꺼짐', x + 20, y + 96, 113, 30, Snd.on ? 'blue' : 'steel', live && (() => { Snd.toggle(); Snd.play('tap'); })); UI.button(g, 'help', '도움말', x + 143, y + 96, 113, 30, 'violet', live && (() => { menu = 'help'; Snd.play('tap'); }));
+        UI.button(g, 'quit', '그만하고 나가기', x + w - 126, y + h - 32, 112, 21, 'red', live && quit, { pad: 1 });
+    }
+
+    // ============================================================
+    // 반복
+    // ============================================================
+    function update() {
+        T++;
+        if (fadeA !== fadeTo) { fadeA = fadeA < fadeTo ? Math.min(fadeTo, fadeA + 0.07) : Math.max(fadeTo, fadeA - 0.06); }
+        if (fadeThen && fadeA >= 1) { const f = fadeThen; fadeThen = null; fadeTo = 0; f(); return; }
+        if (paused) return;
+        if (mode === 'scene' && stage && !fadeThen) { stage.update(); if (stage && stage.done) endScene(); }
+        else if (mode === 'card' && !fadeThen) {
+            card.age++; const t0 = performance.now(); while (card.jobs.length && performance.now() - t0 < 9) card.jobs.shift()();
+            if (!card.jobs.length && !World.prepare(World.theme(card.n), W, H, fy())) card.ready = true;
+            if (card.ready && card.age > (card.n > 1 ? 105 : 80)) go(cardDone);
+        } else if (mode === 'play' && P) updatePlay();
+        else if (mode === 'magic' && magic && !fadeThen) updateMagic();
+        else if (mode === 'letter' && letter) letter.t++;
+        else if (mode === 'result') R.age++;
+    }
+    function draw() {
+        const g = Display.g;
+        if (mode === 'load') { g.fillStyle = '#0A0618'; g.fillRect(0, 0, W, H); return; }
+        if (mode === 'title') drawTitle(g); else if (mode === 'study') drawStudy(g); else if (mode === 'letter' && letter) drawLetter(g);
+        else if (mode === 'magic' && magic) { Transform.draw(g, W, H, Math.min(magic.t, Transform.LEN - 1)); if (!fadeThen) UI.button(g, 'skip', '건너뛰기', W - 66, 7, 60, 22, 'steel', () => { Snd.play('tap'); go(endMagic); }, { pad: 5 }); }
+        else if (mode === 'scene' && stage) { stage.draw(g); if (!fadeThen && stage.dark < 1) UI.button(g, 'skip', '건너뛰기', W - 66, 7, 60, 22, 'steel', () => { Snd.play('tap'); go(endScene); }, { pad: 5 }); }
+        else if (mode === 'card' && card) drawCard(g); else if (mode === 'play' && P) drawPlay(g); else if (mode === 'result' && R) drawResult(g);
+        if (paused) drawPause(g); if (menu === 'help') drawHelp(g); else if (menu === 'records') drawRecords(g);
+        if (fadeA > 0) drawFade(g, W, H, fadeA);
+        UI.flip();
+    }
+    let last = 0, acc = 0;
+    function frame(now) {
+        requestAnimationFrame(frame); acc += Math.min(100, now - last); last = now; let n = 0;
+        while (acc >= 1000 / 60 && n++ < 5) { acc -= 1000 / 60; update(); } if (n) draw();
+    }
+
+    // ---------- 입력 ----------
+    function tapAt(x, y) {
+        Snd.unlock(); const h = UI.pick(x, y); if (h) { UI.pressed(h.id); setTimeout(() => UI.pressed(null), 110); if (h.fn) h.fn(); return; }
+        if (menu || paused || fadeThen) return;
+        if (mode === 'scene' && stage) stage.tap(); else if (mode === 'play' && P && P.state === 'run') jump();
+    }
+    function bind() {
+        const c = Display.canvas;
+        c.addEventListener('pointerdown', e => { e.preventDefault(); const [x, y] = Display.toLocal(e.clientX, e.clientY); UI.hover(x, y); tapAt(x, y); });
+        c.addEventListener('pointermove', e => { if (e.pointerType === 'mouse') UI.hover(...Display.toLocal(e.clientX, e.clientY)); });
+        for (const t of ['pointerup', 'pointercancel', 'pointerleave']) c.addEventListener(t, e => { if (e.pointerType !== 'mouse' || t === 'pointerleave') UI.hover(-99, -99); });
+        for (const t of ['contextmenu', 'touchstart', 'gesturestart']) c.addEventListener(t, e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+        window.addEventListener('keydown', e => {
+            if (e.repeat && e.code !== 'Space') return; Snd.unlock(); const k = e.code;
+            if (['Space', 'ArrowUp', 'ArrowDown'].includes(k)) e.preventDefault();
+            if (menu) { if (['Escape', 'Enter', 'Space', 'KeyH'].includes(k) && !e.repeat) { menu = null; Snd.play('tap'); } return; }
+            if (paused) { if (['Escape', 'Enter', 'Space'].includes(k) && !e.repeat) unpause(); else if (k === 'KeyH') menu = 'help'; return; }
+            if (fadeThen) return;
+            if (mode === 'title') { if (k === 'Enter' || k === 'Space') { Snd.play('start'); go(store.get('save') ? resume : toStudy); } else if (k === 'KeyH') menu = 'help'; }
+            else if (mode === 'study') { const n = /^(Digit|Numpad)([2-9])$/.exec(k); if (n) toggle(pickSet.dans, +n[2]); else if (k === 'Enter' && !e.repeat) startStudy(); else if (k === 'Escape') go(toTitle); }
+            else if (mode === 'magic') { if (k === 'Escape') go(endMagic); }
+            else if (mode === 'letter') { if (k === 'Enter' && letter.t > 60) go(endLetter); }
+            else if (mode === 'scene' && stage) { if ((k === 'Enter' || k === 'Space') && !e.repeat) stage.tap(); else if (k === 'Escape') go(endScene); }
+            else if (mode === 'play' && P) {
+                if (k === 'Escape') return pause(); if (k === 'KeyH') { paused = true; menu = 'help'; return; }
+                if (P.state === 'quiz' && P.qs >= 1) { const n = /^(Digit|Numpad)([0-9])$/.exec(k); if (n) onQuiz.type(n[2]); else if (k === 'Backspace' || k === 'Delete') onQuiz.erase(); else if (k === 'Enter' || (k === 'Space' && P.q.state === 'wrong' && !e.repeat)) { if (P.q.state === 'ask') onQuiz.submit(); else onQuiz.next(); } }
+                else if ((k === 'Space' || k === 'ArrowUp') && !e.repeat) jump(); else { const n = /^(Digit|Numpad)([1-3])$/.exec(k); if (n) choose(['', 'kiwi', 'house'][+n[2] - 1]); }
+            } else if (mode === 'result' && k === 'Enter' && R.age > 30) go(R.kind === 'win' ? toTitle : retry);
+        });
+        document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+    }
+    function resized(w, h) { W = w; H = h; World.clear(); baked = ''; bake = []; if (stage) { stage.W = w; stage.H = h; } }
+
+    Display.init(document.getElementById('gameCanvas')); W = Display.W; H = Display.H; Display.onResize(resized); bind();
+    // 화면 캡처 시험에서 원하는 장면을 바로 열기 위한 손잡이
+    window.Game = { get mode() { return mode; }, get P() { return P; }, get G() { return G; }, get stage() { return stage; }, set(o) { G = { ...newRun(), ...o }; }, begin, toCard, scene: (k, arg, then) => playScene(Scenes[k], then || toTitle, arg), result(kind, perfect) { R = { kind, perfect, age: 0 }; mode = 'result'; page = 0; fadeA = 1; fadeTo = 0; }, step(n) { for (let i = 0; i < n; i++) update(); draw(); }, tapAt, quiz: onQuiz, pause, jump, choose, startGag, toStudy, startMagic, startLetter };
+    Txt.load().then(() => { toTitle(); fadeA = 1; });
+    requestAnimationFrame(t => { last = t; frame(t); });
+})();
