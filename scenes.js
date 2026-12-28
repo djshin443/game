@@ -109,7 +109,7 @@ const Scenes = (() => {
             for (const a of L) { if (a.hide) continue; const c = this.image(a), nat = isHero(a.k) || a.k === 'mini' ? 1 : -1, jit = a.shiver ? (this.t & 2 ? 1 : 0) : 0; GFX.spr(g, c, Math.round(W / 2 + a.x) + jit, Math.round(oy + a.y), a.shadow ? nat !== a.face : false); if (a.k.endsWith('house')) if (this.t % 26 === 0 && !a.quiet) this.bits.puff(a.x - 16 * a.face, a.y - 66, 1); }
             if (this.over) this.over(g, W / 2, oy, this);
             this.bits.draw(g, W / 2, oy);
-            for (const a of L) if (a.emo && !a.hide) { const h = { house: 70, 'cream+house': 116, 'cream+kiwi': 82, 'shark+house': 132, 'shark+kiwi': 100, shark: 98, cream: 70, kiwi: 46, boss: 126, mini: 50 }[a.k] || 48; UI.emote(g, a.emo.k, W / 2 + a.x + (a.k === 'kiwi' ? 22 * a.face : 0), Math.max(oy + a.y - h, this.lift + 30), a.emo.age); }
+            for (const a of L) if (a.emo && !a.hide) { const h = { house: 70, 'cream+house': 116, 'cream+kiwi': 82, 'shark+house': 116, 'shark+kiwi': 82, shark: 70, cream: 70, kiwi: 46, boss: 126, mini: 50 }[a.k] || 48; UI.emote(g, a.emo.k, W / 2 + a.x + (a.k === 'kiwi' ? 22 * a.face : 0), Math.max(oy + a.y - h, this.lift + 30), a.emo.age); }
             g.restore();
             World.weather(g, World.THEMES[this.theme].ambient, this.cam, this.t, W, H);
             // 아래쪽 대사 자리
@@ -168,7 +168,7 @@ const Scenes = (() => {
     // ============================================================
     // 2. 키위를 다시 만나다 (3스테이지 앞)
     // ============================================================
-    const heroId = (S, ride = '') => (S.shark ? 'shark' : 'cream') + (ride ? '+' + ride : ''), me = S => S.shark ? '상어 크림이' : '크림이';
+    const heroId = (S, ride = '') => (S.shark ? 'shark' : 'cream') + (ride ? '+' + ride : ''), me = S => S.shark ? '귀요미 크림이' : '크림이';
     function* meetKiwi(S) {
         yield* scene(S, 'forest', 300); const ME = me(S), c = S.add(heroId(S), -S.edge, {}); yield* S.fade(0); yield* S.walk(c, -56, 1.7);
         yield* S.say(ME, '키위야~! 어디 있니? 간식 냄새 나면 대답해!', { eye: 'sad', mouth: 'open' }, c, 'talk');

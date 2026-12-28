@@ -271,7 +271,7 @@ const UI = (() => {
     const mobFace = ch => f => { const c = Mobs.letter(ch, 0, f.mood || 'angry'); return c; };
     const WHO = {
         '크림이': [(f, m, b) => Heroes.portrait(b && !f.eye ? 'blink' : f.eye || 'n', m || f.mouth || 'smile'), 'violet'],
-        '상어 크림이': [(f, m, b) => Shark.portrait(b && !f.eye ? 'blink' : f.eye || 'n', m || f.mouth || 'smile', f.eye === 'angry' ? 'angry' : 'n'), 'pink'],
+        '귀요미 크림이': [(f, m, b) => Shark.portrait(b && !f.eye ? 'blink' : f.eye || 'n', m || f.mouth || 'smile', f.eye === 'angry' ? 'angry' : 'n'), 'pink'],
         '키위': [(f, m, b) => Heroes.kiwiFace(b && !f.eye ? 'blink' : f.eye || 'n', m || f.mouth === 'big' ? 'big' : 'n'), 'gold'],
         '화이트하우스': [(f, m, b) => Heroes.houseFace(b && !f.eye ? 'blink' : f.eye || 'n', m ? 1 : 0), 'blue'],
         '숫자 대마왕': [f => Mobs.bossPortrait(f.mood || 'angry'), 'red'],

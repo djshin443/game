@@ -86,8 +86,8 @@ const Shark = (() => {
         const fs = Math.round(T * 2), hs = T * 3, op = T * 1.4, fine = K > 1;
         const tone = (x, y) => clamp((-10 * K - y) / (18 * K), -1.1, 0.75);       // 위는 희고 아래로 갈수록 파랗다
         // 지느러미
-        s.blob(HAT, [[-17, -17], [-24, -11], [-30.4 + T * 2, -2.6, 1], [-25, -1], [-18, 0]], { inflate: 6, tex: tone, lift: 0.3 });
-        s.blob(HAT, [[17, -18], [24, -13], [30.4 - T * 2, -4.8, 1], [25, -2.6], [18, -1]], { inflate: 6, tex: tone, lift: -0.4 });
+        s.blob(HAT, [[-17, -17], [-23, -11], [-28 + T * 1.6, -2.8, 1], [-24, -1], [-18, 0]], { inflate: 6, tex: tone, lift: 0.3 });
+        s.blob(HAT, [[17, -18], [23, -13], [28 - T * 1.6, -4.8, 1], [24, -2.6], [18, -1]], { inflate: 6, tex: tone, lift: -0.4 });
         // 정수리 꼬리와 리본
         s.ball(WHITE, hs * 0.4, -29.4, 4.6, 3.4, { lift: 0.2 });
         // 모자
@@ -173,7 +173,7 @@ const Shark = (() => {
     }
 
     // 자세 p: by 몸 높이, lean 기울기, head [x,y], ff/fb 줄무늬 다리/흰 다리의 발, hf/hb 손(어깨 기준), sway 머리카락, turn 옆돌기
-    const HIP = 22, CHIN = 45;
+    const HIP = 14, CHIN = 27.4;                                    // 평소 크림이와 전체 키가 같다(71칸)
     const TEXT = [['###.#..###..###.#', '..#.#.#...#.#.#.#', '....#..###..#.#.#', '###.#..#.#..#.#.#', '.#..#..#.#..###.#', '.#..#.#####.....#']];
     function draw(p, K = 1) {
         const s = new Sculpt(124 * K, 116 * K, 58 * K, 106 * K, K), fine = K > 1;
@@ -181,27 +181,28 @@ const Shark = (() => {
         const hipX = p.hipX || 0, hipY = -HIP + by, chX = hipX + lean, chY = -CHIN + 1 + by;
         const hx = Math.round(chX + (p.head ? p.head[0] : 0)), hy = Math.round(chY - 10 + (p.head ? p.head[1] : 0));
         const at = pts => pts.map(q => [q[0] + hx, q[1] + hy, q[2]]);
-        const HL = (p.seat ? 33 : 41) - up * 2;                                                // 머리카락 끝(머리 기준)
+        const HL = (p.seat ? 23 : 27) - up * 1.4;                                                // 머리카락 끝(머리 기준)
         // 뒷머리
-        s.blob(HAIR, at([[-14, 4], [-16.6 + sw * 0.4, 16], [-17 + sw, 28], [-17 + sw * 1.4, HL, 1], [-8 + sw * 1.3, HL + 1.4], [0 + sw, HL - 1], [8 + sw * 1.3, HL + 1.4], [16.6 + sw * 1.4, HL, 1], [16.8 + sw, 28], [16.4 + sw * 0.4, 16], [14, 4]]), { inflate: 6, lift: -0.9 });
-        for (const k of [-13, -9, -4, 4, 9, 13]) s.tone(-0.9, hx + k, hy + 14, hx + k + sw * 1.2, hy + HL - 1, { onRamp: HAIR });
+        s.blob(HAIR, at([[-14, 4], [-14.8 + sw * 0.4, 11], [-14.8 + sw, 18], [-14.6 + sw * 1.4, HL, 1], [-8 + sw * 1.3, HL + 1.4], [0 + sw, HL - 1], [8 + sw * 1.3, HL + 1.4], [14.6 + sw * 1.4, HL, 1], [14.8 + sw, 18], [14.8 + sw * 0.4, 11], [14, 4]]), { inflate: 6, lift: -0.9 });
+        for (const k of [-13, -9, -4, 4, 9, 13]) s.tone(-0.9, hx + k, hy + 11, hx + k + sw * 1.2, hy + HL - 1, { onRamp: HAIR });
 
         // ---- 팔: 줄무늬 니트, 아래로 넓어지는 소매 ----
-        const shF = [chX - 8.4, chY + 7], shB = [chX + 8.4, chY + 7], U = 8, L = 8.6;
-        const arm = (sh, h, front) => {
+        const shF = [chX - 7.4, chY + 4.4], shB = [chX + 7.4, chY + 4.4], U = 5.6, L = 6, AR = 0.7;
+        const arm = (sh, h0, front) => {
+            const h = [h0[0] * AR, h0[1] * AR, h0[2]];
             const d = Math.hypot(h[0], h[1]), k = d > U + L - 0.2 ? (U + L - 0.2) / d : 1, hand = [sh[0] + h[0] * k, sh[1] + h[1] * k];
             const e = joint(sh[0], sh[1], hand[0], hand[1], U, L, h[2] || 1), lf = front ? 0 : -0.7;
             const an = Math.atan2(hand[1] - e[1], hand[0] - e[0]), ux = Math.cos(an), uy = Math.sin(an);
-            const cuff = [hand[0] - ux * 2.6, hand[1] - uy * 2.6];
+            const cuff = [hand[0] - ux * 1.8, hand[1] - uy * 1.8];
             s.ball(SKIN, hand[0] - uy * 0.8 + ux * 0.6, hand[1] + ux * 0.8 + uy * 0.6, 2.5, 2.6, { lift: lf + 0.2, ao: 0.4 });
             for (const [R, on] of [[KNIT, 0], [KNIT2, 1]]) {
                 const seg = (a, b, r0, r1, off) => {
                     const vx = b[0] - a[0], vy = b[1] - a[1], l = Math.hypot(vx, vy) || 1;
                     s.limb(R, a[0], a[1], r0, b[0], b[1], r1, { lift: lf, ao: on ? 0 : 0.8, cut: (x, y) => { const q = ((x - a[0]) * vx + (y - a[1]) * vy) / l + off; return !on || ((q % 4) + 4) % 4 < 1.9; } });
                 };
-                seg(sh, e, 3.2, 3.8, 0); seg(e, cuff, 3.8, 4.7, U);
+                seg(sh, e, 2.9, 3.3, 0); seg(e, cuff, 3.3, 4, U);
             }
-            const c0 = [cuff[0] + ux * 3.4, cuff[1] + uy * 3.4];
+            const c0 = [cuff[0] + ux * 2.8, cuff[1] + uy * 2.8];
             s.ball(WHITE, c0[0] + uy * 2.2, c0[1] - ux * 2.2, 1.3, 1, { ao: 0, lift: lf });       // 소매 발바닥 무늬
             if (p.grip) s.ball(SKIN, hand[0], hand[1], 2.5, 2.4, { lift: lf, ao: 0.4 });
             return hand;
@@ -219,33 +220,33 @@ const Shark = (() => {
             else for (const q of [-2, 0.4, 2.6]) s.tone(-0.8, k[0] + q, k[1] + 1, foot[0] + q, foot[1] - 1, { onRamp: PANTS });
             s.limb(PANTS, a[0], a[1], 4.7, k[0], k[1] - 0.6, 4.4, { lift: lf + 0.2, ao: 1 });       // 무릎까지 오는 흰 바지
             if (near) { const ax = k[0] - a[0], ay = k[1] - 0.6 - a[1], al = Math.hypot(ax, ay) || 1; s.limb(STRIPE, a[0], a[1], 4.7, k[0], k[1] - 0.6, 4.4, { lift: lf + 0.2, ao: 0, cut: (x, y) => { const q = ((x - a[0]) * ax + (y - a[1]) * ay) / al; const w = q - al * 0.42; return w > 0 && w % 3.2 < 1.6; } }); }
-            else { const bx = (a[0] + k[0]) / 2 + 0.4, b = (a[1] + k[1]) / 2 + 1.8; s.limb(BLUSH, bx - 2, b, 1.35, bx + 2.2, b, 1.35, { onRamp: PANTS, ao: 0, lift: 0.8 }); s.dot(INK, 0, bx - 0.6, b); s.dot(INK, 0, bx + 1.6, b); }
+            else { const bx = (a[0] + k[0]) / 2 + 0.4, b = (a[1] + k[1]) / 2 + 2.6; s.limb(BLUSH, bx - 1.8, b, 1.1, bx + 2, b, 1.1, { onRamp: PANTS, ao: 0, lift: 0.8 }); s.dot(INK, 0, bx - 0.6, b); s.dot(INK, 0, bx + 1.6, b); }
             // 끈 운동화
             const r = f[2] || 0, c = Math.cos(r), m = Math.sin(r), q = (x, y, z) => [foot[0] + x * c - y * m, foot[1] + x * m + y * c, z], fw = T * 1.6;
-            s.blob(SHOE, [q(-4.6, 3.6, 1), q(-4.7, -1.4), q(-3, -3.2), q(3, -3.2), q(4.8 + fw * 0.4, -0.6), q(5 + fw, 3.6, 1)], { inflate: 3, lift: lf + 0.2, ao: 0.7 });
+            s.blob(SHOE, [q(-4.6, 3.6, 1), q(-4.6, -0.4), q(-3, -1.8), q(3, -1.8), q(4.8 + fw * 0.4, 0.2), q(5 + fw, 3.6, 1)], { inflate: 3, lift: lf + 0.2, ao: 0.7 });
             s.limb(WHITE, ...q(-4.2, 3).slice(0, 2), 0.95, ...q(4.8 + fw, 3).slice(0, 2), 0.95, { lift: lf, ao: 0.3 });
             s.ball(WHITE, ...q(3.6 + fw, 2).slice(0, 2), 1.7, 1.5, { lift: lf, ao: 0 });
             const lace = (x0, y0, x1, y1) => { const A = q(x0 + fw * 0.6, y0), B = q(x1 + fw * 0.6, y1); fine ? s.limb(WHITE, A[0], A[1], 0.42, B[0], B[1], 0.42, { ao: 0.3, lift: lf + 0.5 }) : s.line(WHITE, 5 + (lf < -0.5 ? -1 : 0), A[0], A[1], B[0], B[1]); };
-            if (fine) { lace(-2.2, -0.4, 1.8, 1.2); lace(1.8, -0.4, -2.2, 1.2); for (const w of [-1, 1]) { lace(0, -2.2, w * 2.4, -3.8); lace(w * 2.4, -3.8, w * 3, -2.2); lace(w * 3, -2.2, 0, -2.2); lace(0, -2.2, w * 1.6, -0.2); } }
-            else { lace(-2, -3, -1, -2); lace(2, -3, 1, -2); lace(-1, 0, 1, 0); }
+            if (fine) { lace(-1.9, 0.6, 1.6, 1.8); lace(1.6, 0.6, -1.9, 1.8); for (const w of [-1, 1]) { lace(0, -0.6, w * 2.2, -1.8); lace(w * 2.2, -1.8, w * 2.7, -0.6); lace(w * 2.7, -0.6, 0, -0.6); } }
+            else { lace(-2, -1, -1, 0); lace(2, -1, 1, 0); }
         };
         if (!p.seat) { leg(3.9, p.fb || [4.6, 0], false, -0.5); leg(-3.9, p.ff || [-4.6, 0], true, 0); }
 
         // ---- 분홍 줄무늬 티, 흰 깃, 까만 멜빵바지 ----
         const m0 = (chX + hipX) / 2, tx = T * 0.8;
-        s.blob(TEE, [[chX - 8, chY - 1], [chX + 8, chY - 1], [chX + 10, chY + 5], [m0 + 9.4, chY + 16], [m0 - 9.4, chY + 16], [chX - 10, chY + 5]], { inflate: 5, ao: 0.4 });
-        for (let y = 2; y < 15; y += 3) s.limb(WHITE, chX - 11, chY + y, 0.7, chX + 11, chY + y, 0.7, { onRamp: TEE, ao: 0 });
-        s.blob(DENIM, [[hipX - 8.6, hipY - 6, 1], [hipX + 8.6, hipY - 6, 1], [hipX + 9.4, hipY + 3, 1], [hipX + 0.6, hipY + 3.4, 1], [hipX, hipY + 1.4], [hipX - 0.6, hipY + 3.4, 1], [hipX - 9.4, hipY + 3, 1]], { inflate: 4, ao: 1 });
-        for (const m of [-1, 1]) for (let i = 1; i < 9; i += 2) s.dot(WHITE, 2, hipX + m * i, hipY + 1.6, { onRamp: DENIM });
-        s.blob(WHITE, [[chX - 6.4 + tx, chY - 1, 1], [chX + 6.4 + tx, chY - 1, 1], [chX + 4.6 + tx, chY + 7, 1], [chX + tx, chY + 4.4, 1], [chX - 4.6 + tx, chY + 7, 1]], { sharp: 1, inflate: 3, ao: 0.8 });
-        const bt = chY + 8.4;                                                      // 가슴판 윗선
+        s.blob(TEE, [[chX - 8, chY - 1], [chX + 8, chY - 1], [chX + 9.4, chY + 4], [m0 + 9, chY + 10], [m0 - 9, chY + 10], [chX - 9.4, chY + 4]], { inflate: 5, ao: 0.4 });
+        for (let y = 2; y < 10; y += 3) s.limb(WHITE, chX - 11, chY + y, 0.7, chX + 11, chY + y, 0.7, { onRamp: TEE, ao: 0 });
+        s.blob(DENIM, [[hipX - 8.6, hipY - 3.6, 1], [hipX + 8.6, hipY - 3.6, 1], [hipX + 9, hipY + 1.8, 1], [hipX + 0.6, hipY + 2.2, 1], [hipX, hipY + 1], [hipX - 0.6, hipY + 2.2, 1], [hipX - 9, hipY + 1.8, 1]], { inflate: 4, ao: 1 });
+        for (const m of [-1, 1]) for (let i = 1; i < 9; i += 2) s.dot(WHITE, 2, hipX + m * i, hipY + 1, { onRamp: DENIM });
+        s.blob(WHITE, [[chX - 6.4 + tx, chY - 1, 1], [chX + 6.4 + tx, chY - 1, 1], [chX + 4.6 + tx, chY + 4.6, 1], [chX + tx, chY + 2.8, 1], [chX - 4.6 + tx, chY + 4.6, 1]], { sharp: 1, inflate: 3, ao: 0.8 });
+        const bt = chY + 4.2;                                                      // 가슴판 윗선
         for (const m of [-1, 1]) s.limb(DENIM, chX + m * 7.4 + tx, chY - 1, 1.4, chX + m * 7.2 + tx, bt + 1, 1.4, { ao: 0.6, lift: 0.4 });
-        s.blob(DENIM, [[chX - 8 + tx, bt, 1], [chX + 8 + tx, bt, 1], [m0 + 9.4 + tx * 0.5, hipY - 3.6, 1], [m0 - 9.4 + tx * 0.5, hipY - 3.6, 1]], { sharp: 1, inflate: 3, bulge: 0.6, ao: 0.8, lift: 0.2 });
+        s.blob(DENIM, [[chX - 8 + tx, bt, 1], [chX + 8 + tx, bt, 1], [m0 + 9.4 + tx * 0.5, hipY - 0.6, 1], [m0 - 9.4 + tx * 0.5, hipY - 0.6, 1]], { sharp: 1, inflate: 3, bulge: 0.6, ao: 0.8, lift: 0.2 });
         for (const m of [-1, 1]) { s.ball(WHITE, chX + m * 7 + tx, bt + 0.8, 1.3, 1.3, { ao: 0.6 }); }
-        s.tone(-1.4, hipX - 9, hipY - 3.4, hipX + 9, hipY - 3.4, { onRamp: DENIM }); s.tone(1.1, hipX - 9, hipY - 2.4, hipX + 9, hipY - 2.4, { onRamp: DENIM });
+        s.tone(-1.4, hipX - 9, hipY - 0.4, hipX + 9, hipY - 0.4, { onRamp: DENIM }); s.tone(1.1, hipX - 9, hipY + 0.6, hipX + 9, hipY + 0.6, { onRamp: DENIM });
         if (p.seat) leg(-1, p.ff, true, 0);
         // 가슴의 "귀요미"
-        const X = m0 + tx, Y = bt + 3.2;
+        const X = m0 + tx, Y = bt + 1.4;
         if (fine) {
             const st = (x0, y0, x1, y1) => s.limb(WHITE, X + (p.mir ? -1 : 1) * x0, Y + y0, 0.4, X + (p.mir ? -1 : 1) * x1, Y + y1, 0.4, { ao: 0.5, glow: 1, lift: 0.8 });
             st(-7.4, 0.4, -4.6, 0.4); st(-4.6, 0.4, -5, 2.4); st(-7.8, 3.6, -4, 3.6); st(-6, 3.6, -6, 6); st(-3, 0, -3, 6.2);
@@ -257,9 +258,9 @@ const Shark = (() => {
         // ---- 앞으로 내려온 긴 옆머리 ----
         const lock = m => {
             const b = m < 0 ? 0.1 : -0.35, w = sw * 1.2, o = T * 0.6;
-            s.blob(HAIR, at([[m * 9.8 + o, 8], [m * 14.6 + o, 8], [m * 15.6 + w * 0.5, 20], [m * 15.4 + w, HL - 5, 1], [m * 13 + w, HL - 3.6], [m * 10.6 + w, HL - 5, 1], [m * 10 + w * 0.5, 20]]), { inflate: 3, lift: b, ao: 0.9 });
+            s.blob(HAIR, at([[m * 9.8 + o, 8], [m * 14.6 + o, 8], [m * 15.4 + w * 0.5, 14], [m * 15.4 + w, HL - 5, 1], [m * 13 + w, HL - 3.6], [m * 11.8 + w, HL - 5, 1], [m * 11.2 + w * 0.5, 14]]), { inflate: 3, lift: b, ao: 0.9 });
             s.tone(-1.3, hx + m * 12.4 + o, hy + 12, hx + m * 12.2 + w, hy + HL - 6, { onRamp: HAIR }); s.tone(1, hx + m * 13.8 + o, hy + 14, hx + m * 13.8 + w * 0.8, hy + HL - 12, { onRamp: HAIR });
-            s.limb(HAIR, hx + m * 9.4 + o, hy + 10, 0.7, hx + m * 9.2 + w, hy + HL - 6, 0.5, { ao: 0.5, lift: b });
+            s.limb(HAIR, hx + m * 9.4 + o, hy + 10, 0.7, hx + m * 11 + w, hy + HL - 7, 0.5, { ao: 0.5, lift: b });
         };
         lock(1); lock(-1);
         s.stampOn(head(p.eye || 'squeeze', p.mouth || 'tongue', T, K, p.hat || 'n'), hx * K, hy * K);
@@ -267,7 +268,7 @@ const Shark = (() => {
         for (const m of [-1, 1]) {
             const w = sw * 0.8, o = T * 0.8, l = m < 0 ? 0 : -0.6;
             const tex = (x, y) => (y / K - hy < 11 ? -0.6 : 0.2);
-            s.blob(HAT, at([[m * 21.4, -1], [m * 19.4, 6], [m * 16.4 + o + w * 0.4, 13], [m * 16.2 + o + w, 19], [m * 17 + o + w, 23.4, 1], [m * 14.6 + o + w, 21.4], [m * 12.6 + o + w, 24, 1], [m * 11.4 + o + w, 19], [m * 12.4 + o + w * 0.4, 12], [m * 14.8 + o, 6], [m * 16.8 + o, -1]]), { inflate: 3.4, lift: l, ao: 0.7, tex });
+            s.blob(HAT, at([[m * 21.4, -1], [m * 19.4, 6], [m * 16.4 + o + w * 0.4, 11], [m * 16.2 + o + w, 14.5], [m * 17 + o + w, 17.6, 1], [m * 14.6 + o + w, 16], [m * 12.6 + o + w, 18, 1], [m * 11.4 + o + w, 14.5], [m * 12.4 + o + w * 0.4, 10.5], [m * 14.8 + o, 6], [m * 16.8 + o, -1]]), { inflate: 3.4, lift: l, ao: 0.7, tex });
             s.tone(-1.1, hx + m * 15 + o, hy + 6, hx + m * 12.8 + o + w * 0.4, hy + 12, { onRamp: HAT });
         }
         if (p.armBOver) hands.b = arm(shB, hb, false);
@@ -285,8 +286,8 @@ const Shark = (() => {
         pose: { n: 1, f: () => ({ turn: 0, hf: [-12, 9], hb: [14, -9, -1], armBOver: true, ff: [-6, 0], fb: [6, 0], hat: 'happy' }) },
         front: { n: 6, f: (t, i) => { const b = Math.sin(t * TAU); return { turn: 0, by: b * 0.3, head: [0, b > 0.3 ? 1 : 0], sway: b * 0.3, hat: i === 5 ? 'blink' : 'n' }; } },
         idle: { n: 6, f: (t, i) => { const b = Math.sin(t * TAU); return { by: b * 0.3, head: [0, b > 0.3 ? 1 : 0], hf: [-11, 11.4 + b * 0.5], hb: [10.6, 11.4 + b * 0.5, -1], sway: b * 0.5, hat: i === 5 ? 'blink' : 'n' }; } },
-        walk: { n: 8, S: 6, f: t => { const c = Math.cos(t * TAU), b = Math.abs(Math.sin(t * TAU)); return { ff: off(step(t, 6, 4), -1.8), fb: off(step(t + 0.5, 6, 4), 2.6), by: -b * 1.2 + 0.4, lean: 0.8, hf: [-9 - c * 4, 12 - Math.abs(c) * 1.4], hb: [9 + c * 4, 12 - Math.abs(c) * 1.4, -1], sway: -1 - Math.sin(t * TAU * 2) * 0.8, hairUp: b * 0.6 }; } },
-        run: { n: 8, S: 8.4, f: t => { const c = Math.cos(t * TAU), b = Math.abs(Math.sin(t * TAU)); return { ff: off(step(t, 8.4, 6), -1.6), fb: off(step(t + 0.5, 8.4, 6), 2.4), by: -b * 2 + 0.6, lean: 2.2, hf: [-9 - c * 5.4, 9 - Math.abs(c)], hb: [10 + c * 5, 9 - Math.abs(c), -1], sway: -2.6 - Math.sin(t * TAU * 2), hairUp: 1.4 + b, mouth: 'open' }; } },
+        walk: { n: 8, S: 5, f: t => { const c = Math.cos(t * TAU), b = Math.abs(Math.sin(t * TAU)); return { ff: off(step(t, 5, 3.4), -1.8), fb: off(step(t + 0.5, 5, 3.4), 2.6), by: -b * 1.2 + 0.4, lean: 0.8, hf: [-9 - c * 4, 12 - Math.abs(c) * 1.4], hb: [9 + c * 4, 12 - Math.abs(c) * 1.4, -1], sway: -1 - Math.sin(t * TAU * 2) * 0.8, hairUp: b * 0.6 }; } },
+        run: { n: 8, S: 7, f: t => { const c = Math.cos(t * TAU), b = Math.abs(Math.sin(t * TAU)); return { ff: off(step(t, 7, 5), -1.6), fb: off(step(t + 0.5, 7, 5), 2.4), by: -b * 2 + 0.6, lean: 2.2, hf: [-9 - c * 5.4, 9 - Math.abs(c)], hb: [10 + c * 5, 9 - Math.abs(c), -1], sway: -2.6 - Math.sin(t * TAU * 2), hairUp: 1.4 + b, mouth: 'open' }; } },
         jump: { n: 3, f: (t, i) => [
             { by: -1, ff: [-6, -2, 0.6], fb: [4, -4, 0.1], hf: [-9, 4], hb: [10, 0, -1], armBOver: true, sway: -0.8, mouth: 'open' },
             { by: -1, ff: [-6, -5, 0.4], fb: [6, -5, -0.2], hf: [-11, -4], hb: [11, -5, -1], armBOver: true, armFOver: true, hairUp: 1.6, eye: 'happy', mouth: 'big', hat: 'happy' },
@@ -309,7 +310,7 @@ const Shark = (() => {
         if (act === 'run') act = 'walk';
         const A = ACT[act] || ACT.idle, n = wrap(i, A.n), o = { ...A.f(n / A.n, n), by: 0, head: [0, 0], hipX: 0 };
         o.lean = clamp(o.lean || 0, -2, 2);
-        if (seated) Object.assign(o, { seat: true, ff: [7, -7, 0.1] });
+        if (seated) Object.assign(o, { seat: true, ff: [5, -1.6, 0.1] });
         if (act === 'walk') Object.assign(o, { hf: seated ? [6, 11, -1] : [-10, 10], hb: seated ? [11, 7, -1] : [11, 9, -1], lean: seated ? 1 : 0.6 });
         if (act === 'idle' && seated) Object.assign(o, { hf: [6, 11.4, -1], hb: [11, 7.4, -1] });
         return o;
@@ -319,23 +320,23 @@ const Shark = (() => {
     Heroes.register('shark+kiwi', Heroes.KIWI, (p, act, i) => {
         if (act === 'attack') p = { ...p, tongue: 0, head: [-2, i > 2 ? 5 : 2] };
         const s = Heroes.kiwi({ ...p, saddle: true }, 136, 134, 60, 124), R = draw(rider(act, i, true)), up = Math.round(p.by || 0);
-        s.stampOn(R, -12, -1 + up);
+        s.stampOn(R, -9, -10 + up);
         return s;
     });
     // 집은 키가 커서 난간 안쪽에 허리까지 들어가 선다
-    Heroes.register('shark+house', Heroes.HOUSE, (p, act, i) => Heroes.house({ ...p, rider: rider(act, i, false), riderDraw: draw, riderX: 0, riderY: -33 }, canvasFor(136, 156, 66, 146)));
+    Heroes.register('shark+house', Heroes.HOUSE, (p, act, i) => Heroes.house({ ...p, rider: rider(act, i, false), riderDraw: draw, riderX: 0, riderY: -46 }, canvasFor(136, 156, 66, 146)));
 
     // 대화창 초상화
     const portraits = new Map();
     function portrait(eye = 'squeeze', mouth = 'tongue', hat = 'n') {
         if (eye === 'blink') eye = 'squeeze'; const key = [eye, mouth, hat].join();
-        if (!portraits.has(key)) { const [c, g] = GFX.makeCanvas(80, 80), k = 1.28, s = draw({ turn: 0, eye, mouth, hat }, k).bake(); g.drawImage(s, 40 - Math.round(58 * k), 80 - Math.round((106 - 33) * k)); portraits.set(key, c); }
+        if (!portraits.has(key)) { const [c, g] = GFX.makeCanvas(80, 80), k = 1.28, s = draw({ turn: 0, eye, mouth, hat }, k).bake(); g.drawImage(s, 40 - Math.round(58 * k), 80 - Math.round((106 - 21) * k)); portraits.set(key, c); }
         return portraits.get(key);
     }
 
     // 갈아타기 단추에 들어가는 작은 얼굴
     let small = null;
-    function badge() { if (!small) { const [c, g] = GFX.makeCanvas(28, 25); GFX.spr(g, frame('front', 0), 14, 71); small = c; } return small; }
+    function badge() { if (!small) { const [c, g] = GFX.makeCanvas(28, 25); GFX.spr(g, frame('front', 0), 14, 53); small = c; } return small; }
     const cache = new Map();
     // 구워진 프레임. mir: 왼쪽을 볼 때(뒤집어 그릴 때) 가슴 글씨가 바로 보이는 판
     function frame(act, i = 0, K = 1, mir = false) {
