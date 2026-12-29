@@ -34,6 +34,12 @@ const Endings = (() => {
     });
     const tooth = () => prop('tooth', () => { const s = new Sculpt(18, 20, 9, 10), W = ramp('#FFFDF4', { contrast: 0.7 }); s.blob(W, [[-5, -5], [0, -3.6], [5, -5], [5.4, 1], [3.4, 7, 1], [0, 2.4], [-3.4, 7, 1], [-5.4, 1]], { inflate: 3 }); s.ball(ramp('#5A4038'), 1.6, -2.4, 1.6, 1.4, { ao: 0 }); return s.bake(); });
     const bowl = () => prop('bowl', () => { const s = new Sculpt(34, 18, 17, 15), R = ramp('#E0444E'), N = ramp('#4A2C20'); s.ball(N, 0, -9, 11, 2.6); for (let i = 0; i < 5; i++) s.line(ramp('#8A5A3A'), 5, -7 + i * 3, -10, -4 + i * 3, -9); s._fill(R, -13, -9, 13, 0, (x, y) => { const q = 13 - (y + 9) * (y + 9) * 0.08; return Math.abs(x) > q ? null : (y > -6 && y < -4) ? 6 : 4.6 - x * 0.08; }, { ao: 0.6 }); return s.bake(); });
+    // 간식이 일곱 개씩 든 상자 열두 개
+    const boxes = () => prop('boxes', () => {
+        const s = new Sculpt(100, 60, 50, 56), D = ramp('#A86E3A'), Y = ramp('#FFE08A'), C = [ramp('#D89A58'), ramp('#E4AC6A')], R = ['#FF7AA8', '#7AC8F0', '#8ED23C', '#FFC72E'].map(h => ramp(h));
+        for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) { const x = -46 + c * 23, y = -17 - r * 17, B = C[(r + c) & 1]; s._fill(B, x, y, x + 22, y + 16, (u, v) => u < x + 1 ? 5.4 : u > x + 20 ? 2.4 : v < y + 4 ? 5.6 : v < y + 5 ? 1.6 : v > y + 14 ? 2.2 : 4); s._fill(Y, x + 9, y, x + 13, y + 5, () => 5); s.ball(R[(r * 3 + c) % 4], x + 11, y + 10, 3.6, 3, { ao: 0.3 }); s.line(D, 1, x, y + 16, x + 22, y + 16); }
+        return s.bake();
+    });
     const wand = () => prop('wand', () => { const s = new Sculpt(22, 30, 11, 26); s.limb(ramp('#8A5A3A'), 0, 0, 1.4, 0, -14, 1.4); Mobs.star(s, ramp('#FFC72E'), 0, -18, 6.5); return s.bake(); });
     // 케이크 반쪽. n: 키위가 베어 먹은 횟수
     const half = (right, n) => prop('half' + right + n, () => {
@@ -61,7 +67,7 @@ const Endings = (() => {
     const tinyHouse = a => prop('tinyh' + Math.floor(a.at / 9) % 6, () => { const i = Math.floor(a.at / 9) % 6; return Heroes.house(Heroes.HOUSE.idle.f(i / 6, i), new Sculpt(34, 34, 16, 31, 0.36)).bake(); });
 
     // ---------- 대본 도우미 ----------
-    const mobTalk = (S, ch, text) => S.say(`${NAME[ch]} 도둑`, text, { ch, mood: 'happy' });
+    const mobTalk = (S, ch, text) => S.say(`${NAME[ch] || ch} 도둑`, text, { ch, mood: 'happy' });
     function voices(S) {
         const ME = me(S);
         return {
@@ -155,7 +161,7 @@ const Endings = (() => {
         },
         // 이 빼기
         *'-'(S) {
-            yield* scene(S, 'shops', 320); const { C, K, H, M } = voices(S), h = S.add('house', 118, { face: -1 }), m = S.add('mini', -6, { act: 'cry', z: 1 }), c = S.add(heroId(S), -78), k = S.add('kiwi', -150, { z: -1 }), T = tally(S); T.s = '';
+            yield* scene(S, 'shops', 330); const { C, K, H, M } = voices(S), h = S.add('house', 118, { face: -1 }), m = S.add('mini', -6, { act: 'cry', z: 1 }), c = S.add(heroId(S), -78), k = S.add('kiwi', -150, { z: -1 }), T = tally(S); T.s = '';
             S.caption('흔들흔들 어린이 치과', 130); yield* S.fade(0); yield* S.wait(50);
             yield* M('이가 흔들려! 훔친 간식만 먹고 이를 안 닦았더니…', 'cry'); yield* C('흔들리는 이는 빼면 돼! 걱정 마, 나 지금까지 빼기만 풀다 왔거든!', 'happy', 'big');
             S.emote(m, '!'); S.set(m, 'shy'); yield* M('그 빼기가 그 빼기가 아니잖아아아!', 'cry');
@@ -189,13 +195,13 @@ const Endings = (() => {
             yield* K('라룩! (번역: 잡았다! 비행접시보다는 맛있다!)', 'happy', 'big'); yield* C('어딜 가! 넌 오늘부터 나랑 나누기 공부야!', 'angry', 'big');
             yield* lesson(S, '나누기 과외, 세 시간째', [['6÷2', '간식 여섯 개를 둘이 나누면?', '싸움 나요!', '세 개씩이지!!'], ['8÷4', '여덟 개를 넷이 나누면?', '더 크게 싸움 나요!', '두 개씩이라고!!']], '÷', '배, 백 점이다! 나 이제 나누기도 할 수 있어!');
             const ALL = 7, total = Math.max(o.snacks, ALL), each = Math.floor(total / ALL), rest = total % ALL;
-            yield* scene(S, 'village', 330); S.add('mat', 6, { z: -2, shadow: 0 }); const c = S.add(heroId(S), -56, { act: 'cheer' }), h = S.add('house', 104, { face: -1 }), mm = S.add('mini', 26, { act: 'write', z: 1 }), T = tally(S); k = S.add('kiwi', -128, { act: 'cheer' }); yield* S.fade(0); all([c, k], 'stand');
-            yield* M(`되찾은 간식이 모두 ${total}개, 우리는 일곱 명이니까…`, 'write'); T.s = `${total} ÷ ${ALL} = ${each}` + (rest ? ` … ${rest}` : ''); Snd.play('right'); S.party = 1; all([c, k, mm], 'cheer'); yield* S.wait(100); S.party = 0; all([c, k, mm], 'stand');
+            yield* scene(S, 'village', 330); S.add('mat', 6, { z: -2, shadow: 0 }); const c = S.add(heroId(S), -56, { act: 'cheer' }), h = S.add('house', 104, { face: -1 }), mm = S.add('mini', 26, { act: 'write', z: 1 }), T = tally(S); k = S.add('kiwi', -128, { act: 'cheer' }); const Z = [['1', -90], ['2', -16], ['3', 158]].map(([ch, x]) => S.add('mob:' + ch, x, { z: -1, mood: 'happy' })); yield* S.fade(0); all([c, k], 'stand');
+            yield* M(`되찾은 간식이 모두 ${total}개, 우리는 일곱 명이니까…`, 'write'); T.s = `${total} ÷ ${ALL} = ${each}` + (rest ? ` … ${rest}` : ''); Snd.play('right'); S.party = 1; all([c, k, mm], 'cheer'); bounce(S, Z); yield* S.wait(100); S.party = 0; all([c, k, mm], 'stand'); for (const a of Z) a.fly = null;
             if (rest) { yield* C(`한 명에 ${each}개씩! 그런데… 남은 ${rest}개는 누가 먹지?`); for (const a of [c, k, mm]) S.emote(a, '...', 80); yield* S.wait(80); } else yield* C(`한 명에 ${each}개씩! 딱 떨어졌으니 싸울 일도 없겠다!`, 'happy', 'big');
             T.s = ''; S.go(c, 26, 1.6); S.go(mm, 62, 1.4, 'run'); yield* S.until(() => c.to === undefined); yield* C('화이트하우스, 창고 문 열어 줘! 간식 꺼내자!');
             S.emote(h, 'sweat', 120); yield* S.wait(50); yield* H('그, 그게… 계산을 한 번 더 해야 할 것 같은데…', 'wow'); yield* burp(S, h);
             S.set(h, 'idle'); S.set(c, 'shock'); for (const a of [c, k, mm]) S.emote(a, '!'); yield* S.wait(50); T.s = '0 ÷ 7 = 0'; S.set(mm, 'write'); yield* M('간식이 0개야! 0을 일곱 명이 나누면… 0개씩!', 'cry');
-            yield* H('봐, 아주 공평하지?'); T.s = ''; S.set(c, 'mad'); S.shake(40); Snd.play('bigboom'); yield* C('화! 이! 트! 하! 우! 스!!!', 'angry', 'big'); yield* chase(S, [h, c, k, mm]);
+            yield* H('봐, 아주 공평하지?'); T.s = ''; S.set(c, 'mad'); S.shake(40); Snd.play('bigboom'); yield* C('화! 이! 트! 하! 우! 스!!!', 'angry', 'big'); yield* chase(S, [h, c, k, mm, ...Z]);
         },
 
         // ============================================================
@@ -280,11 +286,11 @@ const Endings = (() => {
             for (const a of S.actors.filter(a => a.k.startsWith('snack:'))) S.del(a); S.set(k, 'cheer'); S.emote(c, '...', 90); S.emote(m, '...', 90); yield* S.wait(80); yield* K('라룩. (번역: 회의가 너무 길어서 다 먹었어.)', 'blink'); all([c, m], 'mad'); S.shake(30); yield* S.wait(40);
         },
         *'+-÷'(S) {
-            yield* scene(S, 'city', 320); const { C, K, H, M } = voices(S), c = S.add(heroId(S), -96), m = S.add('mini', -44, { act: 'write', z: 1 }), k = S.add('kiwi', 30, { face: -1, z: -1 }), h = S.add('house', 134, { face: -1 }), T = tally(S), count = function* (a, b, w) { for (let i = a; i <= b; i++) { T.s = String(i); Snd.play('key'); yield* S.wait(w); } }; S.caption('간식 세는 밤', 120); yield* S.fade(0); yield* S.wait(50);
+            yield* scene(S, 'city', 320); const { C, K, H, M } = voices(S), c = S.add(heroId(S), -96), m = S.add('mini', -44, { act: 'write', z: 1 }), k = S.add('kiwi', 42, { face: -1, z: -1, y: -51, base: -51, shadow: 1 }), h = S.add('house', 136, { face: -1 }), T = tally(S), count = function* (a, b, w) { for (let i = a; i <= b; i++) { T.s = String(i); Snd.play('key'); yield* S.wait(w); } }; S.add('boxes', 42, { img: boxes, nat: -1, shadow: 44, z: -2 }); S.caption('간식 세는 밤', 120); yield* S.fade(0); yield* S.wait(50);
             yield* C('일곱 개씩 열두 상자니까, 하나씩 세면 금방이야! 하나, 둘, 셋…'); yield* count(1, 6, 14); yield* count(7, 71, 1); yield* C('일흔하나, 일흔둘! 거의 다 셌다!', 'happy', 'big'); T.s = '72';
             yield* K('라룩? (번역: 지금 몇 시야?)', 'n'); yield* C('세 시. …넷, 다섯, 여섯, 일곱…'); yield* count(4, 7, 16); S.set(c, 'shock'); S.emote(c, '!'); S.emote(m, '!'); yield* C('으악! 처음부터 다시!!', 'wow', 'big');
             yield* count(1, 83, 1); S.set(c, 'stand'); yield* M('팔십삼! 이제 딱 하나 남았어!', 'happy'); T.s = '83'; S.emote(h, '?'); yield* H('꼬마야, 너는 몇 살이니?'); yield* M('여섯 살이요! …일곱, 여덟, 아홉…', 'write'); yield* count(7, 9, 18); for (const a of [c, m]) S.emote(a, '...', 90); yield* S.wait(80); S.set(c, 'mad'); S.set(m, 'cry'); S.shake(24); yield* C('으아아아악!!', 'angry', 'big');
-            yield* scene(S, 'village', 330); const c2 = S.add(heroId(S), -96, { act: 'sad' }), m2 = S.add('mini', -44, { act: 'cry', z: 1 }), k2 = S.add('kiwi', 36, { face: -1, z: -1 }), h2 = S.add('house', 134, { face: -1 }), T2 = tally(S); S.caption('해가 떴습니다', 120); yield* S.fade(0); yield* S.wait(60); T2.s = '2'; yield* C('…하나…… 둘……', 'sad', 'n');
+            yield* scene(S, 'village', 330); const c2 = S.add(heroId(S), -96, { act: 'sad' }), m2 = S.add('mini', -44, { act: 'cry', z: 1 }), k2 = S.add('kiwi', 42, { face: -1, z: -1, y: -51, base: -51, shadow: 1 }), h2 = S.add('house', 136, { face: -1 }), T2 = tally(S); S.add('boxes', 42, { img: boxes, nat: -1, shadow: 44, z: -2 }); S.caption('해가 떴습니다', 120); yield* S.fade(0); yield* S.wait(60); T2.s = '2'; yield* C('…하나…… 둘……', 'sad', 'n');
             const x = S.add('mob:×', -S.edge - 20, { mood: 'happy', z: 4, face: 1 }); S.go(x, -146, 1.8); yield* S.until(() => x.to === undefined); yield* mobTalk(S, '×', '저기… 7 곱하기 12는 84인데요.'); T2.s = '7 × 12 = 84'; Snd.play('right'); for (const a of [c2, m2, k2, h2]) S.emote(a, '...', 110); yield* S.wait(110);
             all([c2, m2], 'mad'); S.shake(30); Snd.play('bigboom'); yield* C('그걸 왜 이제 말해!!!', 'angry', 'big'); S.emote(x, 'sweat', 90); yield* mobTalk(S, '×', '아무도 저를 안 고르셔서… 문 앞에서 밤새 기다렸어요.'); yield* K('라룩? (번역: 그래서 지금 몇 시야?)', 'n'); S.set(c2, 'shock'); yield* C('대답하지 마!!!', 'wow', 'big'); T2.s = '';
         },
@@ -335,7 +341,7 @@ const Endings = (() => {
             const s = Math.max(1, o.snacks), t = Math.max(200, (Math.floor(s / 100) + 1) * 100), big = t * 8, ate = big - 800; S.set(m, 'write'); yield* M(`마지막 문제는 내가 풀게! 되찾은 간식 ${s}개에 우주 간식을 더하면!`, 'write'); T.s = `${s} + ${t - s} = ${t}`; Snd.play('right'); yield* S.wait(60);
             act = 'happy'; yield* Q('에이, 그걸 누구 코에 붙이니? 곱하기 8!', 'happy'); T.s = `${t} × 8 = ${big}`; Snd.play('bloom'); spill(S, 60, -40, 36, 4); S.shake(16); yield* S.wait(60); act = 'idle';
             const h = S.add('house', S.edge + 30, { face: -1, z: -1 }); S.go(h, 146, 3, 'run'); yield* S.until(() => h.to === undefined); yield* burp(S, h); S.set(h, 'idle'); yield* H(`미안하구나. 하도 맛있어 보여서 ${ate}개만 맛봤단다.`, 'wow'); T.s = `${big} - ${ate} = 800`; Snd.play('wrong'); S.set(c, 'shock'); yield* C('그게 맛만 본 거야?!', 'wow', 'big');
-            S.set(m, 'happy'); yield* M('괜찮아! 우리는 여덟 명이니까, 800 나누기 8은…', 'happy'); T.s = '800 ÷ 8 = 100'; Snd.play('right'); S.party = 1; all([c, m, k, h], 'cheer'); act = 'happy'; yield* S.wait(70); yield* M('한 명에 백 개씩! 싸울 일이 하나도 없어!', 'happy'); yield* C('봤지? 더하고, 빼고, 곱하고, 나누면 못 푸는 문제가 없다니까!', 'happy', 'big'); S.party = 0;
+            const G = ['1', '2', '3'].map((ch, i) => { const a = S.add('mob:' + ch, -S.edge - 20 - (2 - i) * 34, { z: i ? 1 : -1, mood: 'happy', face: 1 }); S.go(a, [-108, 0, 34][i], 5, 'run'); return a; }); yield* S.until(() => G.every(a => a.to === undefined)); yield* mobTalk(S, '1', '저기… 저희 셋이 먹을 것도 남아 있어요?'); S.set(m, 'happy'); yield* M('그럼! 우리는 여덟 명이니까, 800 나누기 8은…', 'happy'); T.s = '800 ÷ 8 = 100'; Snd.play('right'); S.party = 1; all([c, m, k, h], 'cheer'); act = 'happy'; yield* S.wait(70); yield* M('한 명에 백 개씩! 싸울 일이 하나도 없어!', 'happy'); yield* C('봤지? 더하고, 빼고, 곱하고, 나누면 못 푸는 문제가 없다니까!', 'happy', 'big'); S.party = 0;
             // 달나라 소풍
             yield* scene(S, 'moon', 300); const X = Math.min(1.12, (S.W - 14) / 408); S.add('mat', Math.round(8 * X), { z: -3, shadow: 0 }); const D = [0, 1, 3, 4, 7, 6].map((v, i) => S.add('snack:' + v, Math.round(8 * X) - 38 + i * 15, { y: 3 - (i % 2) * 3, z: 5, shadow: 0 })), L = [['kiwi', -160], [heroId(S), -102], ['mini', -70], ['house', 162]].map(([id, x]) => S.add(id, Math.round(x * X), { face: x > 0 ? -1 : 1, z: 1, act: id === 'mini' ? 'happy' : 'cheer' }));
             let act2 = 'happy'; S.add('mom3', Math.round(114 * X), { face: -1, shadow: 11, nat: 1, z: 1, img: a => mom(act2, a.at / 8) }); const Z = ['1', '2', '3'].map((ch, i) => S.add('mob:' + ch, Math.round((-36 + i * 48) * X), { z: 0, mood: 'happy', face: 1 })); bounce(S, Z); S.caption('그날 밤, 달나라 소풍', 150); yield* S.fade(0); yield* S.wait(90);
@@ -363,12 +369,13 @@ const Endings = (() => {
         S.set(h, 'cheer'); const cake = S.add('cake', 78, { y: -10, z: 3, shadow: 0 }); cake.air = 1; cake.vy = -5; cake.fly = a => { if (a.air) a.x += (30 - a.x) * 0.05; }; Snd.play('pop'); yield* S.until(() => !cake.air); cake.x = Math.round(cake.x); S.shake(14); Snd.play('land'); S.bits.dust(cake.x, 0, 10, 0.2); S.set(h, 'idle');
         S.set(c, 'shock'); S.emote(c, 'heart', 80); yield* S.wait(40); yield* H('한 문제도 안 틀린 크림이의 만점 케이크! 이걸 지키느라 얼마나 힘들었는지 아니?');
         S.set(m, 'write'); yield* M('케이크 한 개를 우리가 다 같이 나누면… 자, 자를 때 조심해서!', 'write'); S.party = 1; all([c, k, m, h], 'cheer'); Snd.play('clear'); yield* C('화이트하우스, 최고야!', 'happy', 'big');
-        S.banner('PERFECT!', '정답률 100%! 엄마 아빠도 정말 자랑스러워해요', { y: 30 }); Snd.play('clear'); yield* S.wait(80); S.hold = true; yield* S.until(() => !S.hold, 600); yield* S.fade(1);
+        S.banner('PERFECT!', '정답률 100%! 엄마 아빠도 정말 자랑스러워해요', { y: 30 }); Snd.play('clear'); yield* S.wait(80); S.hold = true; yield* S.until(() => !S.hold, 600); yield* S.fade(1); S.party = 0;
     }
 
     // o: { id, snacks, perfect, ride, missing }
     function* play(S, o) {
-        const A = yield* opening(S, o.id, o); yield* S.wait(6); yield* ACTS[o.id](S, o, A); yield* fin(S, o.id); if (o.perfect) yield* perfect(S);
+        if (o.perfect) S.more = () => perfect(S);                       // 엔딩을 건너뛰어도 만점 케이크는 보여 준다
+        const A = yield* opening(S, o.id, o); yield* S.wait(6); yield* ACTS[o.id](S, o, A); yield* fin(S, o.id); S.more = null; if (o.perfect) yield* perfect(S);
     }
     // 앨범: 사진에 붙일 이름과 조건, 그리고 다시 볼 때 쓸 그때의 기록. 기록이 없으면(앨범이 생기기 전에 본 엔딩) 무난하게 채운다
     const HOW = id => id === 'true' ? '전부 고르기' : id === 'near' ? '거의 다 고르기' : id.length === 1 ? NAME[id] + '만 고르기' : id.length === 2 ? `${NAME[id[0]]}, ${NAME[id[1]]}` : `${NAME['+-×÷'.split('').find(c => !id.includes(c))]}만 빼고 전부`;
