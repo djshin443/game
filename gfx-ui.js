@@ -228,8 +228,10 @@ const UI = (() => {
         return { y, h, sh, ch, cw, sw, digit: i => [4 + (i % 5) * (cw + 4), row(Math.floor(i / 5)), cw, ch], note: [4, row(0), W - sw - 12, ch * 2 + 3], erase: [W - sw - 4, row(0), sw, ch], submit: [W - sw - 4, row(1), sw, ch], next: [W - sw - 4, row(0), sw, ch * 2 + 3] };
     }
     // 식을 그린다. [ ] 자리에는 답 칸을 그리고 그 안에 누른 숫자를 넣는다
-    function equation(g, q, cx, my, t) {
-        const [a, b] = q.text.split('[]'), sc = 2, f = 'b', wd = s => s.trim() ? Txt.width(s.trim(), f) * sc : 0, bw = Math.max(54, wd(q.typed) + 18), bh = 32, gap = 10, wa = wd(a), wb = wd(b), all = wa + (wa ? gap : 0) + bw + (wb ? gap : 0) + wb;
+    const eqGap = W => W < 440 ? [6, 8, 42] : [10, 18, 54];           // 4:3 화면은 자리가 좁아 [사이, 답 칸 여백, 답 칸 폭]을 줄인다
+    const eqWidth = (q, W) => { const [gap, pad, min] = eqGap(W), [a, b] = q.text.split('[]').map(s => s.trim() ? Txt.width(s.trim(), 'b') * 2 + gap : 0); return a + b + Math.max(min, Txt.width(q.typed || '', 'b') * 2 + pad); };
+    function equation(g, q, cx, my, t, W) {
+        const [a, b] = q.text.split('[]'), sc = 2, f = 'b', [gap, pad, min] = eqGap(W), wd = s => s.trim() ? Txt.width(s.trim(), f) * sc : 0, bw = Math.max(min, wd(q.typed) + pad), bh = 32, wa = wd(a), wb = wd(b), all = wa + (wa ? gap : 0) + bw + (wb ? gap : 0) + wb;
         let x = Math.round(cx - all / 2); const put = s => Txt.draw(g, s.trim(), x, my - 12, { font: f, scale: sc, color: Txt.GOLD, line: INK });
         if (wa) { put(a); x += wa + gap; }
         panel(g, x, my - (bh >> 1), bw, bh - 2, 'paper', { flat: 1 });
@@ -244,9 +246,9 @@ const UI = (() => {
         panel(g, 4, B.y + 1, W - 8, B.sh, ask ? 'navy' : q.state === 'right' ? 'poison' : 'fire', { flat: 1 });
         const my = B.y + 1 + Math.round(B.sh / 2);
         if (ask) {
-            equation(g, q, W / 2, my, t);
+            const lx = W < 440 ? 98 : 104, rx = W - 13 - Math.max(Txt.width(q.name, 'b'), q.maxHp * 11) - 6, ew = eqWidth(q, W); equation(g, q, Math.max(lx + ew / 2, Math.min(W / 2, rx - ew / 2)), my, t, W);
             // 왼쪽: 문제 종류와 변신까지 남은 별, 오른쪽: 상대
-            Txt.draw(g, q.bonus ? '보너스 문제!' : q.review ? '오답 노트' : '얼마일까요?', 13, my - 13, { font: 'b', color: q.bonus ? '#FFE36B' : q.review ? '#FFB0C8' : '#D8D2FF', line: INK });
+            Txt.draw(g, q.bonus ? '보너스 문제!' : q.review ? '오답 노트' : q.ask || '얼마일까요?', 13, my - 13, { font: 'b', color: q.bonus ? '#FFE36B' : q.review ? '#FFB0C8' : '#D8D2FF', line: INK });
             if (s.shark) { const x = 13 + Txt.draw(g, '변신 중', 13, my + 2, { font: 'r', color: '#FFB4DA', line: INK }) + 8; for (let i = 0; i < 3; i++) star(g, x + i * 11, my + 8, 4, i < 3 - s.slips ? '#8CD8FF' : '#4A4080'); }
             else for (let i = 0; i < 10; i++) { const got = i < s.combo, x = 16 + i * 8; g.fillStyle = INK; g.fillRect(x - 3, my + 4, 8, 8); star(g, x, my + 8, 3, got ? '#FFC83A' : '#4A4080'); }
             Txt.draw(g, q.name, W - 13, my - 13, { font: 'b', align: 'right', color: '#FFB26A', line: INK });
@@ -261,7 +263,7 @@ const UI = (() => {
         Txt.draw(g, q.full, Math.max(W / 2, 14 + tw + 12 + Txt.width(q.full, 'b')), my - 12, { font: 'b', scale: 2, align: 'center', color: '#FFFFFF', line: INK });
         const [x, y, w, h] = B.note, my2 = y + (h >> 1); panel(g, x, y, w, h, 'paper', { flat: 1 });
         if (ok) Txt.draw(g, s.combo > 1 ? s.combo + '문제 연속 정답!' : '참 잘했어요!', x + w / 2, my2 - 8, { font: 'L', align: 'center', color: '#23803E' });
-        else { Txt.draw(g, `내가 쓴 답은 ${q.typed}`, x + 14, my2 - 22, { font: 'b', color: '#A8213C' }); Txt.wrap(q.tip, w - 28, 'L').slice(0, 2).forEach((l, i) => Txt.draw(g, l, x + 14, my2 - 3 + i * 17, { font: 'L', color: '#3A2A5E' })); }
+        else { const L = Txt.wrap(q.tip, w - 28, 'L').slice(0, 2), up = L.length > 1 ? 3 : 0; Txt.draw(g, `내가 쓴 답은 ${q.typed}`, x + 14, my2 - 22 - up, { font: 'b', color: '#A8213C' }); L.forEach((l, i) => Txt.draw(g, l, x + 14, my2 - 3 - up + i * 16, { font: 'L', color: '#3A2A5E' })); }
         button(g, 'next', ok ? '좋아!' : '다음\n문제', ...B.next, ok ? 'green' : 'violet', on && (() => on.next()), { font: 'L', pad: 1 });
     }
     let _qb = null; const quizBg = (W, h) => (_qb && _qb.width === W && _qb.height === h) ? _qb : (_qb = GFX.gradCanvas(W, h, [[0, '#2A2258'], [1, '#120D2A']], { steps: 8 }));

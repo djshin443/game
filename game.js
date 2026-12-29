@@ -304,13 +304,13 @@
     }
     const SIGN = { '+': '더하기', '-': '빼기', '×': '곱하기', '÷': '나누기' };
     function ask(f) {
-        // 대마왕은 언제나 8단과 9단. 그 밖에는 고른 내용에서 내고, 틀렸던 문제를 섞어 다시 낸다
+        // 대마왕은 언제나 8단과 9단. 그 밖에는 고른 내용에서 골고루 내고, 틀렸던 문제를 섞어 다시 낸다
         const boss = f.t === 'boss', last = P.q ? P.q.key : '', pool = G.wrong.filter(w => w.key !== last && (!boss || w.boss)), review = pool.length > 0 && Math.random() < reviewRate(P.n);
-        const m = review ? pool[Math.floor(Math.random() * pool.length)] : { ...Quiz.make(G.study, boss, last), boss };
+        const m = review ? pool[Math.floor(Math.random() * pool.length)] : { ...Quiz.make(G.study, boss, last, P.n), boss };
         P.q = { ...m, info: m, f, typed: '', state: 'ask', t: 0, review, name: boss ? '숫자 대마왕' : (SIGN[f.ch] || f.ch) + ' 도둑', hp: f.hp, maxHp: f.max, bonus: f.bonus }; P.act = 'idle'; bakeMagic();
     }
     const onQuiz = {
-        type(d) { const q = P && P.q; if (!q || q.state !== 'ask' || P.qs < 1) return; if (q.typed === '0') q.typed = ''; if (q.typed.length < 3) { q.typed += d; Snd.play('key'); } },
+        type(d) { const q = P && P.q; if (!q || q.state !== 'ask' || P.qs < 1) return; if (q.typed === '0') q.typed = ''; if (q.typed.length < 4) { q.typed += d; Snd.play('key'); } },
         erase() { const q = P && P.q; if (q && q.state === 'ask' && q.typed) { q.typed = q.typed.slice(0, -1); Snd.play('tap'); } },
         submit() {
             const q = P && P.q; if (!q || q.state !== 'ask' || P.qs < 1) return; if (!q.typed) { P.pops = P.pops.filter(p => p.id !== 'need'); pop('숫자를 먼저 눌러요', 0, -100, { lx: 36, c: Txt.GOLD, id: 'need' }); return; }
@@ -362,7 +362,8 @@
     function nextStage() { go(() => toCard(P.n + 1)); }
     function finale() {
         const perfect = G.total > 0 && G.right === G.total && !G.dodged; keeping = false; store.set('save', { ...G, v: 2, at: null, done: true }); record(true);         // 엔딩을 보다가 꺼도 엔딩부터 이어진다
-        playScene(Scenes.ending, () => { store.del('save'); R = { kind: 'win', perfect, age: 0 }; mode = 'result'; page = 0; fadeA = 1; fadeTo = 0; }, { snacks: G.snacks, perfect, ride: G.ride });
+        const id = Endings.pick(G.study);
+        playScene(Endings.play, () => { store.del('save'); const seen = store.get('endings', []); if (!seen.includes(id)) store.set('endings', [...seen, id]); R = { kind: 'win', perfect, age: 0 }; mode = 'result'; page = 0; fadeA = 1; fadeTo = 0; }, { id, snacks: G.snacks, perfect, ride: G.ride, missing: Quiz.missing(G.study).join(', ') });
     }
     function gameOver() { record(false); keeping = false; store.set('save', { ...again(), v: 2, at: null }); R = { kind: 'over', age: 0 }; mode = 'result'; page = 0; P = null; fadeA = 1; fadeTo = 0; Snd.play('over'); }
     function retry() { G = again(); R = null; toCard(G.stage); }
@@ -467,14 +468,14 @@
         let yy = y + 10; if (win) { const c = UI.disc(17, gr[2]); g.drawImage(c, x + 12, yy); Txt.draw(g, gr[0], x + 30, yy + 11, { font: 'L', align: 'center', scale: 1, color: '#FFFFFF', line: '#3A1A2A' }); Txt.draw(g, '오늘의 등급', x + 56, yy + 2, { font: 'r', color: '#B8B0E8' }); Txt.draw(g, gr[1], x + 56, yy + 17, { font: 'L', color: Txt.GOLD, line: UI.INK }); yy += 44; } else { const tx = x + (G.shark ? 66 : 52); GFX.spr(g, Heroes.frame(heroId(''), 'sad', Math.floor(T / 16)), x + (G.shark ? 35 : 26), yy + 66); Txt.draw(g, '괜찮아,', tx, yy + 14, { font: 'L', color: '#FFFFFF', line: UI.INK }); Txt.draw(g, '다시 하면 돼!', tx, yy + 33, { font: 'L', color: '#FFFFFF', line: UI.INK }); yy += 74; }
         const step = clamp(Math.floor((y + h - 8 - yy) / rows.length), 13, 20); rows.forEach(([a, b], i) => { Txt.draw(g, a, x + 12, yy + i * step, { font: 'b', color: '#B8B0E8', line: UI.INK }); Txt.draw(g, b, x + lw - 12, yy + i * step, { font: 'b', align: 'right', color: '#FFFFFF', line: UI.INK }); });
         // 다시 볼 문제: 식과 도움말
-        const wx = x + lw + 18, ww = rw - 24, list = G.missed, items = list.map(w => { const e = Math.max(92, Txt.width(w.full, 'b') + 10); return { w, L: Txt.wrap(w.tip, ww - e, 'r').slice(0, 2), e }; });
+        const wx = x + lw + 18, ww = rw - 24, list = G.missed, items = list.map(w => { const e = Math.max(92, Txt.width(w.full, 'b') + 10), L = Txt.wrap(w.tip, ww - e, 'r'); return L.length > 2 ? { w, L: Txt.wrap(w.tip, ww - 10, 'r').slice(0, 3), e: 10, dy: 14 } : { w, L, e, dy: 0 }; });        // 도움말이 길면 식 아래로 내린다
         Txt.draw(g, !list.length && win ? '모든 문제를 맞혔어요' : '다시 볼 문제', wx, y + 9, { font: 'b', color: '#8A3A1A' }); g.fillStyle = '#C99A5A'; g.fillRect(wx, y + 24, ww, 1);
-        const pages = [[]]; let used = 0; for (const it of items) { const q = it.L.length * 13 + 4; if (used + q > h - 38 && pages[pages.length - 1].length) { pages.push([]); used = 0; } pages[pages.length - 1].push(it); used += q; }
-        page = page % pages.length; let qy = y + 29; for (const it of pages[page]) { Txt.draw(g, it.w.full, wx, qy, { font: 'b', color: '#2456B8' }); it.L.forEach((l, i) => Txt.draw(g, l, wx + it.e, qy + i * 13, { font: 'r', color: '#3A2A1A' })); qy += it.L.length * 13 + 4; }
+        const pages = [[]]; let used = 0; for (const it of items) { const q = it.L.length * 13 + 4 + it.dy; if (used + q > h - 38 && pages[pages.length - 1].length) { pages.push([]); used = 0; } pages[pages.length - 1].push(it); used += q; }
+        page = page % pages.length; let qy = y + 29; for (const it of pages[page]) { Txt.draw(g, it.w.full, wx, qy, { font: 'b', color: '#2456B8' }); it.L.forEach((l, i) => Txt.draw(g, l, wx + it.e, qy + it.dy + i * 13, { font: 'r', color: '#3A2A1A' })); qy += it.L.length * 13 + 4 + it.dy; }
         if (!list.length && win) { GFX.spr(g, Mobs.trophy(), x + lw + 6 + rw / 2, y + h / 2 + 38); Txt.draw(g, '완벽해요!', x + lw + 6 + rw / 2, y + h / 2 + 44, { font: 'L', align: 'center', color: '#C8502A' }); }
         if (pages.length > 1) UI.button(g, 'page', `다음 장 ${page + 1}/${pages.length}`, x + lw + rw - 84, y + 4, 82, 19, 'gold', () => { page++; Snd.play('tap'); }, { color: '#6A2A08', line: '#FFF0B0' });
         const by = H - 38, live = !fadeThen && R.age > 30;
-        if (win) UI.button(g, 'home', '처음 화면으로', W / 2 - 75, by, 150, 32, 'green', live && (() => go(toTitle)), { font: 'L' });
+        if (win) { const on = live && !menu; UI.button(g, 'ends', `엔딩 모음 ${store.get('endings', []).length}/${Endings.LIST.length}`, W / 2 - 146, by, 132, 32, 'violet', on && (() => { menu = 'endings'; Snd.play('tap'); }), { font: 'b' }); UI.button(g, 'home', '처음 화면으로', W / 2 - 4, by, 150, 32, 'green', on && (() => go(toTitle)), { font: 'L' }); }
         else { UI.button(g, 'retry', '이 스테이지 다시 도전', W / 2 - 138, by, 190, 32, 'green', live && (() => go(retry)), { font: 'L' }); UI.button(g, 'home', '처음 화면', W / 2 + 64, by + 4, 74, 24, 'steel', live && (() => go(toTitle))); }
     }
 
@@ -492,8 +493,9 @@
         Quiz.DANS.forEach((d, i) => UI.button(g, 'dan' + d, d + '단', x + 14 + i * (bw + gap), y2, bw, bh, S.dans.includes(d) ? 'green' : 'steel', live && (() => toggle(S.dans, d)), { font: 'L', pad: 2, color: S.dans.includes(d) ? '#FFFFFF' : '#C0C8E4' }));
         Txt.draw(g, '셈', x + 14, y3 + 1, { font: 'L', color: Txt.GOLD, line: UI.INK });
         const ow = Math.floor((w - 28 - gap * 3) / 4); Quiz.OPS.forEach((o, i) => { const on = S.ops.includes(o); UI.button(g, 'op' + o, { add: '더하기', sub: '빼기', mul: '곱하기 빈칸', div: '나누기' }[o], x + 14 + i * (ow + gap), y4, ow, bh, on ? 'green' : 'steel', live && (() => toggle(S.ops, o)), { font: ow < 104 && o === 'mul' ? 'b' : 'L', pad: 2, color: on ? '#FFFFFF' : '#C0C8E4' }); });
-        const say = !Quiz.ok(S) ? '하나 이상 골라야 출발할 수 있어요' : !S.ops.length ? '고른 구구단 문제가 나와요' : S.ops.includes('mul') && S.dans.length ? '셈 문제가 나와요. 곱하기 빈칸은 고른 단에서 나와요' : S.dans.length ? '셈을 고르면 구구단 대신 셈 문제가 나와요' : '고른 셈 문제가 나와요';
-        const y5 = y4 + bh + 9; if (y5 + 13 < y + h - 5) Txt.draw(g, say, W / 2, Math.round((y5 + y + h - 5) / 2) - 7, { font: 'b', align: 'center', color: Quiz.ok(S) ? Txt.ICE : '#FFB0C8', line: UI.INK });
+        const end = Quiz.ok(S) && Endings.pick(S), seen = end && store.get('endings', []).includes(end);
+        const say = !end ? '하나 이상 골라야 출발할 수 있어요' : end === 'true' ? '전부 골랐어요! 진엔딩에 도전!' : end === 'near' ? '거의 다 골랐어요! 전부 켜면 진엔딩!' : seen ? '이미 본 엔딩이에요. 다르게 고르면 새 엔딩!' : `${Endings.label(end)} 도전! 전부 켜면 진엔딩!`;
+        const y5 = y4 + bh + 9; if (y5 + 13 < y + h - 5) Txt.draw(g, say, W / 2, Math.round((y5 + y + h - 5) / 2) - 7, { font: 'b', align: 'center', color: !end ? '#FFB0C8' : end === 'true' ? Txt.GOLD : Txt.ICE, line: UI.INK });
         const ok = Quiz.ok(S); UI.button(g, 'back', '뒤로', W / 2 - 138, H - 36, 74, 28, 'steel', live && (() => { Snd.play('tap'); go(toTitle); })); UI.button(g, 'go', '모험 출발!', W / 2 - 54, H - 38, 192, 32, ok ? 'green' : 'steel', live && ok && startStudy, { font: 'L', color: ok ? '#FFFFFF' : '#A8B2D8', off: !ok });
     }
 
@@ -564,7 +566,18 @@
         UI.dim(g, W, H, 0.6); const L = store.get('records', []), w = Math.min(W - 16, 420), h = 196, x = Math.round((W - w) / 2), y = Math.round((H - h) / 2); UI.panel(g, x, y, w, h, 'navy'); Txt.draw(g, '최고 기록', W / 2, y + 8, { font: 'L', align: 'center', color: Txt.GOLD, line: UI.INK });
         if (!L.length) Txt.draw(g, '아직 기록이 없어요. 첫 모험을 떠나 볼까요?', W / 2, y + 84, { font: 'b', align: 'center', color: '#FFFFFF', line: UI.INK });
         L.slice(0, 5).forEach((r, i) => { const yy = y + 33 + i * 24; g.fillStyle = i & 1 ? 'rgba(255,255,255,0.05)' : 'rgba(255,255,255,0.1)'; g.fillRect(x + 8, yy, w - 16, 22); const c = UI.disc(8, ['#FFC72E', '#C8D4E8', '#D8884A', '#6A5FA8', '#6A5FA8'][i]); g.drawImage(c, x + 13, yy + 2); Txt.draw(g, String(i + 1), x + 22, yy + 5, { font: 'b', align: 'center', color: '#FFFFFF', line: '#2A1A4A' }); const f = r.shark ? Shark.badge() : Heroes.badge('cream'); g.drawImage(f, 0, 0, 28, 22, x + 36, yy, 28, 22); Earth.draw(g, x + 134, yy + 11, 8, { lon: Earth.KOREA - (r.stage - 1) * 36, tone: r.win ? 'fire' : 'day' }); Txt.draw(g, String(r.score).padStart(6, '0'), x + 70, yy + 5, { font: 'b', color: '#FFFFFF', line: UI.INK }); Txt.draw(g, r.win ? '대마왕 격파!' : 'STAGE ' + r.stage, x + 149, yy + 5, { font: 'b', color: r.win ? Txt.FIRE : Txt.ICE, line: UI.INK }); Txt.draw(g, '정답률 ' + r.acc + '%', x + w - 18, yy + 5, { font: 'b', align: 'right', color: '#D8D2FF', line: UI.INK }); });
-        UI.button(g, 'close', '닫기', W / 2 - 50, y + h - 32, 100, 25, 'green', () => { menu = null; Snd.play('tap'); });
+        UI.button(g, 'close', '닫기', W / 2 - 4, y + h - 32, 100, 25, 'green', () => { menu = null; Snd.play('tap'); }); UI.button(g, 'ends', `엔딩 모음 ${store.get('endings', []).length}/${Endings.LIST.length}`, W / 2 - 118, y + h - 32, 106, 25, 'violet', () => { menu = 'endings'; Snd.play('tap'); }, { pad: 2 });
+    }
+    // 엔딩 모음: 본 엔딩은 제목이, 아직 못 본 엔딩은 무엇을 골라야 하는지만 나온다
+    function drawEndings(g) {
+        UI.dim(g, W, H, 0.7); const seen = store.get('endings', []), w = Math.min(W - 12, 460), h = Math.min(H - 12, W < 440 ? 290 : 236), x = Math.round((W - w) / 2), y = Math.round((H - h) / 2), cw = Math.floor((w - 16 - 12) / 4), ch = Math.floor((h - 72) / 4) - 4; UI.panel(g, x, y, w, h, 'navy');
+        Txt.draw(g, `엔딩 모음 ${seen.length}/${Endings.LIST.length}`, W / 2, y + 8, { font: 'L', align: 'center', color: Txt.GOLD, line: UI.INK });
+        Endings.LIST.forEach(([id, name], i) => {
+            const got = seen.includes(id), cx = x + 8 + (i % 4) * (cw + 4), cy = y + 30 + Math.floor(i / 4) * (ch + 4), last = id === 'true', key = last ? (got ? '진엔딩' : '전부 고르기') : id === 'near' ? '거의 다 고르기' : id.split('').join(' ');
+            UI.panel(g, cx, cy, cw, ch, got ? 'paper' : 'steel', { flat: 1 }); const nm = got ? (last ? '제일 맛있는 답' : name) : '? ? ?', L = ch > 44 ? Txt.wrap(nm, cw - 8, 'r') : [nm], ty = cy + Math.round(ch / 2) - 9 - L.length * 6;        // 좁은 화면은 제목을 두 줄로
+            Txt.draw(g, key, cx + cw / 2, ty, { font: 'b', align: 'center', color: got ? '#C2284A' : '#E4E8FF' }); L.forEach((l, k) => Txt.draw(g, l, cx + cw / 2, ty + 16 + k * 12, { font: 'r', align: 'center', color: got ? '#3A2A5E' : '#A8B2D8' }));
+        });
+        UI.button(g, 'close', '닫기', W / 2 - 50, y + h - 34, 100, 27, 'green', () => { menu = null; Snd.play('tap'); });
     }
     // 쉬는 시간: 계속하기는 크게, 나가기는 작게 떨어뜨려 잘못 누르지 않게
     function pause() { if (mode !== 'play' || paused || fadeThen) return; paused = true; Snd.play('tap'); }
@@ -601,7 +614,7 @@
         else if (mode === 'magic' && magic) { Transform.draw(g, W, H, Math.min(magic.t, Transform.LEN - 1)); if (!fadeThen) UI.button(g, 'skip', '건너뛰기', W - 66, 7, 60, 22, 'steel', () => { Snd.play('tap'); go(endMagic); }, { pad: 5 }); }
         else if (mode === 'scene' && stage) { stage.draw(g); if (!fadeThen && stage.dark < 1) UI.button(g, 'skip', '건너뛰기', W - 66, 7, 60, 22, 'steel', () => { Snd.play('tap'); go(endScene); }, { pad: 5 }); }
         else if (mode === 'card' && card) drawCard(g); else if (mode === 'play' && P) drawPlay(g); else if (mode === 'result' && R) drawResult(g);
-        if (paused) drawPause(g); if (menu === 'help') drawHelp(g); else if (menu === 'records') drawRecords(g); else if (menu === 'fresh') drawFresh(g);
+        if (paused) drawPause(g); if (menu === 'help') drawHelp(g); else if (menu === 'records') drawRecords(g); else if (menu === 'fresh') drawFresh(g); else if (menu === 'endings') drawEndings(g);
         if (fadeA > 0) drawFade(g, W, H, fadeA);
         UI.flip();
     }
