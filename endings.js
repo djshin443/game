@@ -370,6 +370,10 @@ const Endings = (() => {
     function* play(S, o) {
         const A = yield* opening(S, o.id, o); yield* S.wait(6); yield* ACTS[o.id](S, o, A); yield* fin(S, o.id); if (o.perfect) yield* perfect(S);
     }
-    return { LIST, info, pick, label, play };
+    // 앨범: 사진에 붙일 이름과 조건, 그리고 다시 볼 때 쓸 그때의 기록. 기록이 없으면(앨범이 생기기 전에 본 엔딩) 무난하게 채운다
+    const HOW = id => id === 'true' ? '전부 고르기' : id === 'near' ? '거의 다 고르기' : id.length === 1 ? NAME[id] + '만 고르기' : id.length === 2 ? `${NAME[id[0]]}, ${NAME[id[1]]}` : `${NAME['+-×÷'.split('').find(c => !id.includes(c))]}만 빼고 전부`;
+    const cards = seen => LIST.map(([id, name]) => ({ id, how: HOW(id), name: id === 'true' ? '제일 맛있는 답' : name, got: seen.includes(id), gold: id === 'true' }));
+    const replay = (id, kept) => ({ snacks: 100, ride: 'house', shark: false, perfect: false, missing: '남은 구구단', ...kept, id });
+    return { LIST, info, pick, label, play, cards, replay };
 })();
 Scenes.ending = Endings.play;
